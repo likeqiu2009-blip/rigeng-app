@@ -3,7 +3,7 @@
    动效只回应操作：按下 160ms，状态变化 200–260ms，都用强 ease-out；换页时整页编排一次进场。 */
 :root {
   --bg: #e7e8e9; --s1: #f1f2f2; --s2: #fafafa; --line: rgba(0, 0, 0, .11); --line2: rgba(0, 0, 0, .26);
-  --ink: #0e0f11; --mut: #5d626a; --faint: #8f949b; --sig: #d94300; --sigbg: #fbe3d6; --on: #f4f5f5;
+  --ink: #0e0f11; --mut: #4f545b; --faint: #747981; --sig: #d94300; --sigbg: #fbe3d6; --on: #f4f5f5;
   --r: 12px; --rs: 6px; --sab: env(safe-area-inset-bottom, 0px); --sat: env(safe-area-inset-top, 0px);
   --out: cubic-bezier(.23, 1, .32, 1);
   color-scheme: light;
@@ -21,8 +21,8 @@ ul { list-style: none; }
 [hidden] { display: none !important; }
 
 #app { max-width: 560px; margin: 0 auto; padding: calc(var(--sat) + 12px) 18px calc(var(--sab) + 96px); }
-#app.enter > * { animation: in .45s var(--out) both; }
-#app.enter > :nth-child(2) { animation-delay: 40ms; } #app.enter > :nth-child(3) { animation-delay: 80ms; } #app.enter > :nth-child(4) { animation-delay: 120ms; } #app.enter > :nth-child(n+5) { animation-delay: 160ms; }
+#app.enter > * { animation: in .32s var(--out) both; }
+#app.enter > :nth-child(2) { animation-delay: 30ms; } #app.enter > :nth-child(3) { animation-delay: 60ms; } #app.enter > :nth-child(4) { animation-delay: 90ms; } #app.enter > :nth-child(n+5) { animation-delay: 120ms; }
 @keyframes in { from { opacity: 0; transform: translateY(8px); } }
 
 /* 顶上一条：左边是同步情况，右边是版本 */
@@ -34,7 +34,7 @@ ul { list-style: none; }
 .pill:active, .strip .st:active { opacity: .55; }
 
 .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 10px; margin: 16px 0 18px; }
-.top > div:first-child { flex: 1 1 180px; min-width: 0; }
+.top > div:first-child { flex: 1 1 120px; min-width: 0; }
 .top h1 { font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; }
 .top h1 small { font-size: 14px; font-weight: 400; color: var(--mut); margin-left: 6px; letter-spacing: 0; }
 .lead { color: var(--mut); font-size: 13px; margin-top: 4px; }
@@ -125,7 +125,7 @@ button.tile:active { transform: scale(.97); }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .dmw { display: block; position: relative; }
 .dm { display: block; height: 34px; width: auto; max-width: 100%; }
-.dm.xl { height: 60px; margin: 4px 0 2px; }
+.dm.xl { height: 48px; margin: 2px 0 2px; }
 .dm rect { fill: currentColor; }
 
 /* 开关：饮食目标、今日动作 */
@@ -170,6 +170,10 @@ div.cell { cursor: default; }
 .line.solo.info i { color: var(--on); }
 .line.bad { border-top: 0; font-size: 13px; padding: 8px 0; }
 .card.warn .acts { margin-top: 10px; }
+.card.gap { margin-bottom: 18px; border-color: var(--sig); }
+.card.gap b { color: var(--sig); }
+.card.gap p { font-weight: 400; font-size: 14px; margin-top: 4px; }
+a.btn { text-decoration: none; }
 .start h2 { font-size: 16px; font-weight: 600; color: var(--ink); }
 .start p { color: var(--mut); font-size: 14px; margin-bottom: 6px; }
 .seg { display: flex; border: 1px solid var(--line2); border-radius: var(--rs); padding: 2px; margin-bottom: 16px; }
@@ -183,7 +187,7 @@ div.cell { cursor: default; }
 .wrow { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .spark { display: block; width: 100%; height: 44px; margin-top: 12px; overflow: visible; }
 .spark polyline { fill: none; stroke: var(--ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
-.spark.tall { height: 72px; }
+.spark.tall { height: 52px; }
 .tip { text-align: left; transition: transform .16s var(--out); }
 .tip:active { transform: scale(.98); }
 .tip b { display: block; font-weight: 600; }
@@ -201,7 +205,8 @@ summary { font-size: 13px; padding: 8px 0; cursor: pointer; color: var(--mut); }
 .dot.today:not(.on) i { border-color: var(--ink); border-width: 2px; }
 .dot em { display: block; font-style: normal; font-size: 11px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid7 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; text-align: center; padding: 6px 0; }
-.grid7 span { font-size: 11px; color: var(--faint); }
+.grid7 button { display: block; text-align: center; min-height: 52px; }
+.grid7 span { display: block; font-size: 11px; color: var(--faint); }
 .grid7 b { display: block; height: 30px; line-height: 28px; border-radius: var(--rs); border: 1px solid var(--line2); color: var(--mut); margin-top: 4px; font-weight: 500; font-size: 13px; }
 .grid7 .part b { color: var(--ink); }
 .grid7 .full b { background: var(--ink); border-color: var(--ink); color: var(--on); }
@@ -251,6 +256,8 @@ textarea { resize: vertical; line-height: 1.5; }
 input:focus, textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .chips.col { flex-direction: column; }
+/* 课多的时候：最多露两行，其余在这一小块里上下滑，不把下面的截止日期挤出屏幕 */
+.chips.row1 { max-height: 100px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .chips.k { margin-bottom: 14px; }
 .chip { position: relative; }
 .chip input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }

@@ -103,7 +103,7 @@
     const cids = new Set(st.courses.map(c => c.id));
     const hwOf = h => {
       const done = num(h.done, 1, 1e14), exam = h.kind === 'exam';
-      return { id: id(h.id), ext: str(h.ext, 60), title: str(h.title, 60), courseId: cids.has(h.courseId) ? h.courseId : '', due: h.due, time: isTime(h.time) ? h.time : '', kind: exam ? 'exam' : 'hw', note: str(h.note, 200), created: date(h.created), done, doneDay: done == null ? '' : isDate(h.doneDay) ? h.doneDay : ds(new Date(done)), late: done != null && h.late === true && !exam, sy: done != null && h.sy === true, q: done != null && h.q === true };
+      return { id: id(h.id), ext: str(h.ext, 60), title: str(h.title, 60), courseId: cids.has(h.courseId) ? h.courseId : '', due: h.due, time: isTime(h.time) ? h.time : '', kind: exam ? 'exam' : 'hw', note: str(h.note, 200), created: date(h.created), done, doneDay: done == null ? '' : isDate(h.doneDay) ? h.doneDay : ds(new Date(done)), late: done != null && h.late === true && !exam, sy: done != null && h.sy === true, q: done != null && h.q === true, gap: done != null && h.gap === true, ack: done != null && h.ack === true, at: done == null ? null : num(h.at, 1, 1e14, done) };
     }, okHw = h => isObj(h) && str(h.title) && isDate(h.due);
     st.homework = keep(r.homework, okHw).map(hwOf);
     // shelf：学校读进来、还没交、但早于“从哪天起算”的。先放一边，不进清单和统计；日期改回去就回来
@@ -204,7 +204,7 @@
   function dueTs(h) { const [y, m, d] = h.due.split('-').map(Number); if (!h.time) return new Date(y, m - 1, d + 1, 0, 0, 0).getTime() - 1; const [hh, mm] = h.time.split(':').map(Number); return new Date(y, m - 1, d, hh, mm + 1, 0).getTime() - 1; }
   function hwState(h, now) { if (h.done) return 'done'; if (dueTs(h) < now.getTime()) return 'over'; const n = diffDays(h.due, ds(now)); return n <= 0 ? 'today' : n === 1 ? 'tom' : n <= 6 ? 'week' : 'later'; }
   function hwFields(d) { return { title: str(d.title, 60), courseId: str(d.courseId, 24), due: d.due, time: isTime(d.time) ? d.time : '', kind: d.kind === 'exam' ? 'exam' : 'hw', note: str(d.note, 200) }; }
-  function addHw(st, d, now) { const f = hwFields(d); if (!f.title || !isDate(f.due)) return null; if (f.courseId && !st.courses.some(c => c.id === f.courseId)) f.courseId = ''; const h = Object.assign({ id: uid(), ext: str(d.ext, 60) }, f, { created: ds(now), done: null, doneDay: '', late: false, sy: false, q: false }); st.homework.push(h); return h; }
+  function addHw(st, d, now) { const f = hwFields(d); if (!f.title || !isDate(f.due)) return null; if (f.courseId && !st.courses.some(c => c.id === f.courseId)) f.courseId = ''; const h = Object.assign({ id: uid(), ext: str(d.ext, 60) }, f, { created: ds(now), done: null, doneDay: '', late: false, sy: false, q: false, gap: false, ack: false, at: null }); st.homework.push(h); return h; }
   function editHw(st, id, d) {
     const h = st.homework.find(x => x.id === id), f = hwFields(d); if (!h || !f.title || !isDate(f.due)) return null;
     if (f.courseId && !st.courses.some(c => c.id === f.courseId)) f.courseId = '';
@@ -221,9 +221,9 @@
     const h = st.homework.find(x => x.id === id); if (!h || h.done) return null;
     const t = now.getTime(), due = dueTs(h), past = t > due;
     h.late = h.kind === 'exam' ? false : late == null ? past : !!late;
-    h.done = past && !h.late ? due : t; h.doneDay = past && !h.late ? h.due : ds(now); return h;
+    h.done = past && !h.late ? due : t; h.doneDay = past && !h.late ? h.due : ds(now); h.at = t; return h; // at：真正点下去的时刻（done 在“过后补记按时交”时记的是截止时间）
   }
-  function reopenHw(st, id) { const h = st.homework.find(x => x.id === id); if (!h) return null; h.done = null; h.doneDay = ''; h.late = false; h.sy = false; h.q = false; return h; }
+  function reopenHw(st, id) { const h = st.homework.find(x => x.id === id); if (!h) return null; h.done = null; h.doneDay = ''; h.late = false; h.sy = false; h.q = false; h.gap = false; h.ack = false; h.at = null; return h; }
   const pending = st => st.homework.filter(h => !h.done).sort((a, b) => dueTs(a) - dueTs(b) || (a.created < b.created ? -1 : 1));
   const doneList = st => st.homework.filter(h => h.done).sort((a, b) => b.done - a.done);
   // 已经过了截止时间的作业里：按时、迟交、还欠着各几份。提前交了但还没到期的，等到期了才算进来
@@ -240,7 +240,7 @@
     if (st.workouts.length >= MAX.workouts && st.workouts.every(x => x.date > w.date)) return null; // 已经记满了，这条又比哪条都早：记进去马上就会被清掉，不如明说没记上
     st.workouts.push(w); return w; }
   function editWorkout(st, id, d) { const w = st.workouts.find(x => x.id === id); if (!w) return null; w.date = isDate(d.date) ? d.date : w.date; w.type = str(d.type, 12) || w.type; w.minutes = num(d.minutes, 1, 1440); if (w.minutes != null) w.minutes = Math.round(w.minutes); w.note = str(d.note, 200); w.auto = false; return w; }
-  function delWorkout(st, id) { if (!st.workouts.some(w => w.id === id)) return null; st.workouts = st.workouts.filter(w => w.id !== id); return true; }
+  function delWorkout(st, id) { const w = st.workouts.find(x => x.id === id); if (!w) return null; st.workouts = st.workouts.filter(x => x.id !== id); if (w.auto) delete st.moves[w.date]; return true; } // 删掉的是“动作全点完自动记的”那次：动作上的勾也一起去掉，不然两边对不上
   // 每周目标：排了具体哪几天就是那几天；没排但自己定了次数就是那个次数；都没有就是没有目标（0）
   const planOf = (st, i) => st.settings.plan[i] || (st.settings.routine[i].length ? '训练' : '');
   const workoutTarget = st => [0, 1, 2, 3, 4, 5, 6].filter(i => planOf(st, i)).length || (st.settings.goalOn ? st.settings.workoutGoal : 0);
@@ -268,7 +268,7 @@
   // “有记录的一天”：这天记了作业、交了作业、练了、记了饮食、体重、分数或成果，任何一样都算。改课的总评、改设置不算
   function activeDays(st) {
     const s = new Set();
-    st.homework.forEach(h => { s.add(h.created); if (h.done) s.add(h.doneDay); });
+    st.homework.forEach(h => { if (!h.ext) s.add(h.created); if (h.done && !h.sy) s.add(h.doneDay); }); // 学校自动读进来的、自动标交了的，不算“自己记了一天”
     st.workouts.forEach(w => s.add(w.date)); st.weights.forEach(w => s.add(w.date)); st.wins.forEach(w => s.add(w.date));
     Object.keys(st.diet).forEach(d => s.add(d));
     st.courses.forEach(c => c.items.forEach(i => s.add(i.date)));
@@ -405,7 +405,7 @@
   const syncTime = at => { const t = typeof at === 'string' && at.length <= 40 ? Date.parse(at) : NaN; return /^\d{4}-\d\d-\d\dT/.test(at) && isFinite(t) ? t : null; };
   function applySync(st, data, now) {
     const d = obj(data), t = syncTime(d.at); if (d.v !== 1 || t == null || t > now.getTime() + 864e5 || !Array.isArray(d.work) || !Array.isArray(d.courses)) return null;
-    const r = { added: 0, done: 0, changed: 0, courses: 0, unsure: 0, old: false }, byExt = new Map(), last = syncTime(st.sync.at);
+    const r = { added: 0, done: 0, changed: 0, courses: 0, unsure: 0, gap: 0, old: false }, byExt = new Map(), last = syncTime(st.sync.at);
     // 比上次旧的一律不用。和上次是同一份：只有把“从哪天起算”往前改了，才重新收一遍
     if (last != null && (t < last || (t === last && !(st.sync.since && st.settings.since < st.sync.since)))) { r.old = true; return r; }
     for (const c of d.courses.filter(isObj)) {
@@ -419,11 +419,15 @@
       const ext = str(w.ext, 60), title = str(w.title, 60), due = w.due; if (!ext || !title || !isDate(due) || due < st.settings.since) continue;
       const c = byExt.get(str(w.course, 60)), time = isTime(w.time) ? w.time : '', si = st.shelf.findIndex(y => y.ext === ext); if (si >= 0) st.homework.push(st.shelf.splice(si, 1)[0]); // 放在一边的那份现在在范围里了：拿回来，写过的备注都在
       let h = st.homework.find(y => y.ext === ext);
+      const open = w.state === 'assigned' || w.state === 'missing', known = typeof w.late === 'boolean'; // 只认明确写着的状态；缺了、不认识的，一律不动“交没交”
       if (!h) { h = addHw(st, { title, due, time, courseId: c ? c.id : '', ext }, now); if (!h) continue; r.added++; }
-      else if (!h.done && (h.title !== title || h.due !== due || h.time !== time)) { h.title = title; h.due = due; h.time = time; r.changed++; }
-      const known = typeof w.late === 'boolean';
+      // 是照学校的说法自动标的，学校现在又明确说没交（被退回、撤回）：先跟着改回没交，下面才好跟着改日期
+      if (open && h.done && h.sy && h.kind !== 'exam') { reopenHw(st, h.id); r.changed++; }
+      if (!h.done && (h.title !== title || h.due !== due || h.time !== time)) { h.title = title; h.due = due; h.time = time; r.changed++; }
       if (w.state === 'done' && !h.done) { const q = !known && now.getTime() > dueTs(h) && h.kind !== 'exam'; completeHw(st, h.id, now, known ? w.late : false); h.sy = true; h.q = q; if (q) r.unsure++; else r.done++; }
       else if (w.state === 'done' && h.sy && known && h.kind !== 'exam' && (h.q || h.late !== w.late)) { h.late = w.late; h.q = false; r.changed++; }
+      if (w.state === 'done' && h.gap) { h.gap = false; r.changed++; } // 学校那边也显示交了：不用再提醒
+      else if (open && h.done && !h.sy && h.kind !== 'exam' && !h.gap && !h.ack && t > (h.at || h.done)) { h.gap = true; r.gap++; } // 自己点了交了，之后读到学校还明确显示没交：不改你的记录，但要提醒（可能传了文件没点提交）
     }
     st.sync = { at: d.at, n: st.homework.filter(h => h.ext).length, since: st.settings.since }; return r;
   }
@@ -432,6 +436,15 @@
     if (!isDate(day)) return null; const out = st.homework.filter(h => h.ext && !h.done && h.due < day), back = st.shelf.filter(h => h.due >= day);
     if (st.shelf.length - back.length + out.length > MAX.shelf) return null;
     st.settings.since = day; st.homework = st.homework.filter(h => !out.includes(h)).concat(back); st.shelf = st.shelf.filter(h => !back.includes(h)).concat(out); st.sync.n = st.homework.filter(h => h.ext).length; return { out: out.length, back: back.length };
+  }
+  // “你点了交了、学校还显示没交”的那份：人说“确实交了”（比如交的是纸质的），以后不再为它提醒
+  function ackHw(st, id) { const h = st.homework.find(x => x.id === id); if (!h || !h.gap) return null; h.gap = false; h.ack = true; return h; }
+  // 自动记的训练要和动作上的勾对得上：今天的动作改过以后没全点完，就把自动记的那次收回
+  function fixAuto(st, date) {
+    const plan = st.settings.routine[dow(date)].map(m => m.name), on = st.moves[date] || [], keep = on.filter(n => plan.includes(n)), all = plan.length > 0 && plan.every(n => keep.includes(n));
+    if (on.length !== keep.length) { if (keep.length) st.moves[date] = keep; else delete st.moves[date]; }
+    if (!all) st.workouts = st.workouts.filter(w => !(w.date === date && w.auto));
+    else if (!st.workouts.some(w => w.date === date)) addWorkout(st, { type: planOf(st, dow(date)), date, auto: true }, date); // 计划改少以后，剩下的正好都做完了：也算练了
   }
   // “学校说交了、不知道迟没迟”的那份：人来定
   function confirmHw(st, id, late) { const h = st.homework.find(x => x.id === id); if (!h || !h.q) return null; h.late = !!late; h.q = false; h.sy = false; return h; }
@@ -449,5 +462,5 @@
   }
   // 这个地址是不是“自己电脑上 / 家里 Wi-Fi 里”：是的话读没加密的 sync.json；不是（放在网上的）只读加密的
   const isLocalHost = h => /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(String(h));
-  return { okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
+  return { ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
 });
