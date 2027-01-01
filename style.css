@@ -284,3 +284,9 @@ input:focus, textarea:focus { outline: none; border-color: var(--ink); box-shado
 .clash b { font-weight: 700; overflow-wrap: anywhere; }
 noscript { display: block; padding: 40px 20px; text-align: center; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; transition-duration: .01s !important; } }
+.find { margin-bottom: 12px; }
+.mini i { font-style: normal; color: var(--mut); flex: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+/* 这周和上周比：三列对齐 */
+.mini.cmp b, .mini.cmp i { width: 84px; text-align: right; }
+.mini.cmp.head { min-height: 30px; border-top: 0; }
+.mini.cmp.head b { font-weight: 400; color: var(--mut); font-size: 13px; }

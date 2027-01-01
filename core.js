@@ -24,7 +24,7 @@
   const LEVELS = { n: ['普通', 0], h: ['荣誉', 0.5], a: ['AP / IB', 1] };
   const isLevel = k => typeof k === 'string' && has(LEVELS, k);
   // 上限：加的时候和读的时候用同一套，免得“存进去了、读出来少了”
-  const MAX = { shelf: 1000, moves: 12, hist: 400, courses: 60, items: 400, homework: 5000, workouts: 5000, wins: 2000, foods: 40, days: 3000, bands: 20, pts: 10, gpa: 12 };
+  const MAX = { liftsDay: 40, shelf: 1000, moves: 12, hist: 400, courses: 60, items: 400, homework: 5000, workouts: 5000, wins: 2000, foods: 40, days: 3000, bands: 20, pts: 10, gpa: 12 };
   // goalOn：用户自己定过“每周练几次”。只是记训练，不算定了目标
   const MEALS = ['早餐', '午餐', '晚餐', '加餐'];
   // 一天的动作：名字不能空、不能重（点哪个算哪个，重名分不清）
@@ -34,7 +34,7 @@
   const blank = now => ({
     v: 1, created: ds(now),
     settings: { scale: 'std', bands: null, weighted: false, target: null, plan: ['', '', '', '', '', '', ''], workoutGoal: 3, goalOn: false, goals: DEFAULT_GOALS.slice(), lastBackup: null, hideStart: false, since: ds(now), routine: [[], [], [], [], [], [], []], menu: { 早餐: [], 午餐: [], 晚餐: [], 加餐: [] } },
-    courses: [], homework: [], workouts: [], weights: [], diet: {}, gpaLog: [], gpaSig: '', targets: [], wins: [], moves: {}, sync: { at: '', n: 0, since: '' }, shelf: [],
+    courses: [], homework: [], workouts: [], weights: [], diet: {}, gpaLog: [], gpaSig: '', targets: [], wins: [], moves: {}, sync: { at: '', n: 0, since: '' }, shelf: [], lifts: {},
   });
 
   // ---------- 清洗：导入的备份、读出来的旧数据都过一遍。不合格的整条丢掉，不替它编 ----------
@@ -67,12 +67,12 @@
   function looksValid(r) {
     if (!isObj(r) || r.v !== 1) return false;
     for (const k of ['courses', 'homework', 'workouts', 'weights', 'gpaLog', 'wins', 'targets', 'shelf']) if (has(r, k) && !Array.isArray(r[k])) return false;
-    for (const k of ['settings', 'diet', 'moves', 'sync']) if (has(r, k) && !isObj(r[k])) return false;
+    for (const k of ['settings', 'diet', 'moves', 'sync', 'lifts']) if (has(r, k) && !isObj(r[k])) return false;
     if (isObj(r.settings) && ((has(r.settings, 'routine') && !Array.isArray(r.settings.routine)) || (has(r.settings, 'menu') && !isObj(r.settings.menu)))) return false; // 没有这几项是旧版本存的，可以；有但样子不对，就是坏的
     if (!['courses', 'homework', 'workouts'].every(k => Array.isArray(r[k]))) return false;
     return r.courses.every(c => !isObj(c) || !has(c, 'items') || Array.isArray(c.items)) && Object.keys(obj(r.diet)).every(d => isObj(r.diet[d]));
   }
-  const count = st => st.courses.length + st.courses.reduce((a, c) => a + c.items.length, 0) + st.homework.length + st.workouts.length + st.weights.length + st.wins.length + Object.keys(st.diet).length + Object.keys(st.moves || {}).length + (st.shelf || []).length;
+  const count = st => st.courses.length + st.courses.reduce((a, c) => a + c.items.length, 0) + st.homework.length + st.workouts.length + st.weights.length + st.wins.length + Object.keys(st.diet).length + Object.keys(st.moves || {}).length + (st.shelf || []).length + Object.keys(st.lifts || {}).length;
   const countAll = st => count(st) + st.gpaLog.length + st.targets.length; // 清洗时数丢了几条用：trim 可能清掉的每一类都在里面
   // rep.lost：洗掉了几条（课、分数、作业、训练、体重、饮食、成果、GPA 和目标的历史，都算），好告诉用户
   function sanitize(raw, now, rep) {
@@ -128,6 +128,8 @@
     const tg = new Map(); keep(r.targets, t => isObj(t) && isDate(t.from) && num(t.n, 0, 14) != null).forEach(t => tg.set(t.from, Math.round(num(t.n, 0, 14))));
     st.targets = [...tg].map(([from, n]) => ({ from, n })).sort((a, b) => a.from < b.from ? -1 : 1); rep.lost += Math.max(0, st.targets.length - 400); st.targets = st.targets.slice(-400);
     st.wins = keep(r.wins, w => isObj(w) && str(w.text) && isDate(w.date)).map(w => ({ id: id(w.id), date: w.date, text: str(w.text, 80) }));
+    // lifts：哪天、哪个动作，实际做了多少（自己写的一小段字，比如“60kg 8 8 6”）
+    if (has(r, 'lifts') && !isObj(r.lifts)) rep.lost++; const lf = obj(r.lifts), lk = Object.keys(lf), ld = lk.filter(k => isDate(k) && isObj(lf[k])).sort().slice(-MAX.hist); rep.lost += lk.length - ld.length; st.lifts = {}; ld.forEach(d => { const o = {}, ks = Object.keys(lf[d]); ks.slice(0, MAX.liftsDay).forEach(k => { const n = str(k, 20), v = str(lf[d][k], 20); if (n && n === k && v) o[n] = v; }); rep.lost += ks.length - Object.keys(o).length; if (Object.keys(o).length) st.lifts[d] = o; else rep.lost++; });
     const mv = obj(r.moves), mk = Object.keys(mv), md = mk.filter(isDate).sort().slice(-MAX.hist); rep.lost += mk.length - md.length; md.forEach(d => { const raw = arr(mv[d]), l = [...new Set(raw.map(x => str(x, 20)).filter(Boolean))].slice(0, MAX.moves); rep.lost += l.length ? raw.length - l.length : Math.max(1, raw.length); if (l.length) st.moves[d] = l; });
     st.sync = { at: str(obj(r.sync).at, 30), n: Math.round(num(obj(r.sync).n, 0, 1e6, 0)), since: isDate(obj(r.sync).since) ? obj(r.sync).since : '' };
     const n0 = countAll(st); trim(st); rep.lost += n0 - countAll(st); // 超过上限被清掉的也算进去
@@ -440,11 +442,21 @@
   // “你点了交了、学校还显示没交”的那份：人说“确实交了”（比如交的是纸质的），以后不再为它提醒
   function ackHw(st, id) { const h = st.homework.find(x => x.id === id); if (!h || !h.gap) return null; h.gap = false; h.ack = true; return h; }
   // 自动记的训练要和动作上的勾对得上：今天的动作改过以后没全点完，就把自动记的那次收回
-  function fixAuto(st, date) {
+  function fixAuto(st, date, add) {
     const plan = st.settings.routine[dow(date)].map(m => m.name), on = st.moves[date] || [], keep = on.filter(n => plan.includes(n)), all = plan.length > 0 && plan.every(n => keep.includes(n));
     if (on.length !== keep.length) { if (keep.length) st.moves[date] = keep; else delete st.moves[date]; }
     if (!all) st.workouts = st.workouts.filter(w => !(w.date === date && w.auto));
-    else if (!st.workouts.some(w => w.date === date)) addWorkout(st, { type: planOf(st, dow(date)), date, auto: true }, date); // 计划改少以后，剩下的正好都做完了：也算练了
+    else if (add && !st.workouts.some(w => w.date === date)) addWorkout(st, { type: planOf(st, dow(date)), date, auto: true }, date); // 只在刚改完计划时补记（add）：计划改少以后剩下的正好都做完了，也算练了。平常保存时不补，免得删掉的训练自己又回来
+  }
+  // 今天这个动作实际做了多少：写一小段字。空着就是去掉
+  function setLift(st, date, name, text) { if (!isDate(date) || !st.settings.routine[dow(date)].some(m => m.name === name)) return null; const v = str(text, 20), o = st.lifts[date] || {}; if (v && !has(o, name) && Object.keys(o).length >= MAX.liftsDay) return null; if (v) o[name] = v; else delete o[name]; /* 一天里换过动作，旧动作的记录留着；所以一天的上限比“一天最多几个动作”宽 */ if (Object.keys(o).length) st.lifts[date] = o; else delete st.lifts[date]; const ds_ = Object.keys(st.lifts); if (ds_.length > MAX.hist) ds_.sort().slice(0, ds_.length - MAX.hist).forEach(d => delete st.lifts[d]); return true; }
+  // 这个动作上一次（这一天以前）做了多少
+  function lastLift(st, name, before) { const d = Object.keys(st.lifts).filter(k => k < before && st.lifts[k][name]).sort().pop(); return d ? { date: d, text: st.lifts[d][name] } : null; }
+  // 升一档还差多少：只对“用自己记的分数自动算”的课算得出来（学校怎么加权我们不知道）。下一次满分 full，至少要考几分
+  function upNeed(st, c, full) {
+    if (c.grade != null || c.sg != null || !(full > 0)) return null; let S0 = 0, F0 = 0; for (const i of c.items) { S0 += i.score; F0 += i.full; } if (!(F0 > 0)) return null;
+    const b = bands(st), cur = band(st, S0 / F0 * 100); let j = cur.i - 1; while (j >= 0 && b[j][2] <= cur.pts) j--; if (j < 0) return null;
+    const need = Math.ceil((b[j][0] * (F0 + full) / 100 - S0) * 10 - 1e-9) / 10; return { letter: b[j][1], need: Math.max(0, need), can: need <= full };
   }
   // “学校说交了、不知道迟没迟”的那份：人来定
   function confirmHw(st, id, late) { const h = st.homework.find(x => x.id === id); if (!h || !h.q) return null; h.late = !!late; h.q = false; h.sy = false; return h; }
@@ -462,5 +474,5 @@
   }
   // 这个地址是不是“自己电脑上 / 家里 Wi-Fi 里”：是的话读没加密的 sync.json；不是（放在网上的）只读加密的
   const isLocalHost = h => /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(String(h));
-  return { ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
+  return { setLift, lastLift, upNeed, ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
 });
