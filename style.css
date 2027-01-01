@@ -290,3 +290,24 @@ noscript { display: block; padding: 40px 20px; text-align: center; }
 .mini.cmp b, .mini.cmp i { width: 84px; text-align: right; }
 .mini.cmp.head { min-height: 30px; border-top: 0; }
 .mini.cmp.head b { font-weight: 400; color: var(--mut); font-size: 13px; }
+/* 第 13 版：今晚做什么、考试倒计时 */
+.line.plan { border-top: 0; border-bottom: 1px solid var(--line); padding: 4px 0 12px; text-align: left; font-size: 14px; }
+.line.plan span { flex: 1; min-width: 0; color: var(--mut); }
+.line.plan b { font-weight: 600; flex: none; font-variant-numeric: tabular-nums; }
+.line.plan.late b { color: var(--sig); }
+.cd { flex: none; font-size: 13px; color: var(--mut); font-variant-numeric: tabular-nums; padding-left: 8px; }
+.cd b { font-size: 22px; font-weight: 600; color: var(--ink); margin-right: 2px; }
+.row.exam .rb { padding-left: 0; }
+.mini + .hint { margin-top: 12px; }
+.line.plan.late b { color: var(--sig); }
+.btn.rv.on { box-shadow: none; background: var(--line); color: var(--mut); }
+.revline { align-items: center; margin-top: 14px; }
+.revline span { color: var(--mut); font-size: 13px; }
+.mini.pl { display: flex; align-items: center; gap: 8px; }
+.mini.pl .ck { width: 34px; height: 48px; }
+.mini.pl .ck::before { top: 13px; }
+.mini.pl .t { flex: 1; min-width: 0; width: auto; height: auto; font-size: 14px; color: var(--ink); text-align: left; overflow-wrap: anywhere; padding: 8px 0; }
+.mini.pl .t small { display: block; color: var(--mut); font-size: 12px; }
+/* 表单底下那条保存栏：把它下面那一小段也盖住，滚动时不露出后面的字 */
+.pb form > .acts::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: calc(var(--sab) + 20px); background: var(--s2); }
+.acts.sub { position: relative; z-index: 1; background: var(--s2); }

@@ -33,7 +33,7 @@
   // moves：哪天做完了哪些动作。sync：上一次从学校系统读进来是什么时候
   const blank = now => ({
     v: 1, created: ds(now),
-    settings: { scale: 'std', bands: null, weighted: false, target: null, plan: ['', '', '', '', '', '', ''], workoutGoal: 3, goalOn: false, goals: DEFAULT_GOALS.slice(), lastBackup: null, hideStart: false, since: ds(now), routine: [[], [], [], [], [], [], []], menu: { 早餐: [], 午餐: [], 晚餐: [], 加餐: [] } },
+    settings: { scale: 'std', bands: null, weighted: false, target: null, plan: ['', '', '', '', '', '', ''], workoutGoal: 3, goalOn: false, goals: DEFAULT_GOALS.slice(), lastBackup: null, hideStart: false, since: ds(now), endAt: '22:30', routine: [[], [], [], [], [], [], []], menu: { 早餐: [], 午餐: [], 晚餐: [], 加餐: [] } },
     courses: [], homework: [], workouts: [], weights: [], diet: {}, gpaLog: [], gpaSig: '', targets: [], wins: [], moves: {}, sync: { at: '', n: 0, since: '' }, shelf: [], lifts: {},
   });
 
@@ -89,7 +89,7 @@
     S.workoutGoal = Math.round(num(s.workoutGoal, 1, 14, 3)); S.goalOn = s.goalOn === true;
     if (Array.isArray(s.goals)) S.goals = [...new Set(s.goals.map(g => str(g, 16)).filter(Boolean))].slice(0, 8);
     S.lastBackup = isDate(s.lastBackup) ? s.lastBackup : null; S.hideStart = s.hideStart === true;
-    S.since = isDate(s.since) ? s.since : ds(now);
+    S.since = isDate(s.since) ? s.since : ds(now); S.endAt = isTime(s.endAt) ? s.endAt : '22:30';
     if (has(s, 'routine') && !Array.isArray(s.routine)) rep.lost++; if (has(s, 'menu') && !isObj(s.menu)) rep.lost++; if (has(r, 'moves') && !isObj(r.moves)) rep.lost++; if (has(r, 'shelf') && !Array.isArray(r.shelf)) rep.lost++; if (has(r, 'sync') && !isObj(r.sync)) rep.lost++; // 整个容器样子不对：也算丢了
     S.routine = S.routine.map((_, i) => { const raw = arr(s.routine)[i], l = cleanMoves(raw).slice(0, MAX.moves); rep.lost += raw !== undefined && !Array.isArray(raw) ? 1 : arr(raw).length - l.length; return l; });
     MEALS.forEach(k => { const raw = obj(s.menu)[k], l = [...new Set(arr(raw).map(x => str(x, 20)).filter(Boolean))].slice(0, MAX.moves); rep.lost += raw !== undefined && !Array.isArray(raw) ? 1 : arr(raw).length - l.length; S.menu[k] = l; });
@@ -103,7 +103,7 @@
     const cids = new Set(st.courses.map(c => c.id));
     const hwOf = h => {
       const done = num(h.done, 1, 1e14), exam = h.kind === 'exam';
-      return { id: id(h.id), ext: str(h.ext, 60), title: str(h.title, 60), courseId: cids.has(h.courseId) ? h.courseId : '', due: h.due, time: isTime(h.time) ? h.time : '', kind: exam ? 'exam' : 'hw', note: str(h.note, 200), created: date(h.created), done, doneDay: done == null ? '' : isDate(h.doneDay) ? h.doneDay : ds(new Date(done)), late: done != null && h.late === true && !exam, sy: done != null && h.sy === true, q: done != null && h.q === true, gap: done != null && h.gap === true, ack: done != null && h.ack === true, at: done == null ? null : num(h.at, 1, 1e14, done) };
+      return { id: id(h.id), ext: str(h.ext, 60), title: str(h.title, 60), courseId: cids.has(h.courseId) ? h.courseId : '', due: h.due, time: isTime(h.time) ? h.time : '', kind: exam ? 'exam' : 'hw', note: str(h.note, 200), mins: cleanMins(h.mins), prep: exam ? cleanPrep(h.prep) : 0, rv: exam && done == null && isDate(h.rv) ? h.rv : '', created: date(h.created), done, doneDay: done == null ? '' : isDate(h.doneDay) ? h.doneDay : ds(new Date(done)), late: done != null && h.late === true && !exam, sy: done != null && h.sy === true, q: done != null && h.q === true, gap: done != null && h.gap === true, ack: done != null && h.ack === true, at: done == null ? null : num(h.at, 1, 1e14, done) };
     }, okHw = h => isObj(h) && str(h.title) && isDate(h.due);
     st.homework = keep(r.homework, okHw).map(hwOf);
     // shelf：学校读进来、还没交、但早于“从哪天起算”的。先放一边，不进清单和统计；日期改回去就回来
@@ -205,8 +205,11 @@
   // 截止的那一刻（毫秒）。写了 15:00 就是 15:00 这一分钟过完才算过；没写时间就是当天过完。跟着手机当前的时区走
   function dueTs(h) { const [y, m, d] = h.due.split('-').map(Number); if (!h.time) return new Date(y, m - 1, d + 1, 0, 0, 0).getTime() - 1; const [hh, mm] = h.time.split(':').map(Number); return new Date(y, m - 1, d, hh, mm + 1, 0).getTime() - 1; }
   function hwState(h, now) { if (h.done) return 'done'; if (dueTs(h) < now.getTime()) return 'over'; const n = diffDays(h.due, ds(now)); return n <= 0 ? 'today' : n === 1 ? 'tom' : n <= 6 ? 'week' : 'later'; }
-  function hwFields(d) { return { title: str(d.title, 60), courseId: str(d.courseId, 24), due: d.due, time: isTime(d.time) ? d.time : '', kind: d.kind === 'exam' ? 'exam' : 'hw', note: str(d.note, 200) }; }
-  function addHw(st, d, now) { const f = hwFields(d); if (!f.title || !isDate(f.due)) return null; if (f.courseId && !st.courses.some(c => c.id === f.courseId)) f.courseId = ''; const h = Object.assign({ id: uid(), ext: str(d.ext, 60) }, f, { created: ds(now), done: null, doneDay: '', late: false, sy: false, q: false, gap: false, ack: false, at: null }); st.homework.push(h); return h; }
+  // mins：大概要做多久（考试是每天复习多久），没填就是 null。prep：考试提前几天开始复习，0 是不用提醒
+  const cleanMins = x => { const v = num(x, 1, 600); return v == null ? null : Math.round(v); };
+  const cleanPrep = x => Math.round(num(x, 0, 14, 3));
+  function hwFields(d) { const ex = d.kind === 'exam'; return { title: str(d.title, 60), courseId: str(d.courseId, 24), due: d.due, time: isTime(d.time) ? d.time : '', kind: ex ? 'exam' : 'hw', note: str(d.note, 200), mins: cleanMins(d.mins), prep: ex ? cleanPrep(d.prep) : 0 }; }
+  function addHw(st, d, now) { const f = hwFields(d); if (!f.title || !isDate(f.due)) return null; if (f.courseId && !st.courses.some(c => c.id === f.courseId)) f.courseId = ''; const h = Object.assign({ id: uid(), ext: str(d.ext, 60) }, f, { rv: '', created: ds(now), done: null, doneDay: '', late: false, sy: false, q: false, gap: false, ack: false, at: null }); st.homework.push(h); return h; }
   function editHw(st, id, d) {
     const h = st.homework.find(x => x.id === id), f = hwFields(d); if (!h || !f.title || !isDate(f.due)) return null;
     if (f.courseId && !st.courses.some(c => c.id === f.courseId)) f.courseId = '';
@@ -215,7 +218,7 @@
     if (from) { if (!f.courseId) f.courseId = from.id; else if (f.courseId !== from.id) { const to = st.courses.find(c => c.id === f.courseId); if (to.items.length >= MAX.items) return null; const it = from.items.filter(i => i.hwId === id); from.items = from.items.filter(i => i.hwId !== id); to.items.push(...it); } }
     const moved = h.due !== f.due || h.time !== f.time || h.kind !== f.kind; Object.assign(h, f);
     if (h.done && moved) h.late = h.kind !== 'exam' && h.done > dueTs(h); // 交了以后才发现截止时间记错了：按改对的重新看迟没迟
-    if (h.kind === 'exam') h.late = false; return h;
+    if (h.kind === 'exam') h.late = false; else h.rv = ''; return h;
   }
   function delHw(st, id) { if (!st.homework.some(h => h.id === id)) return null; st.homework = st.homework.filter(h => h.id !== id); st.courses.forEach(c => c.items.forEach(i => { if (i.hwId === id) i.hwId = ''; })); return true; }
   // late 不传：按现在有没有过截止时间算。late=false 且已经过了截止：是“早交了、现在才点”，日子记在截止那天
@@ -223,7 +226,7 @@
     const h = st.homework.find(x => x.id === id); if (!h || h.done) return null;
     const t = now.getTime(), due = dueTs(h), past = t > due;
     h.late = h.kind === 'exam' ? false : late == null ? past : !!late;
-    h.done = past && !h.late ? due : t; h.doneDay = past && !h.late ? h.due : ds(now); h.at = t; return h; // at：真正点下去的时刻（done 在“过后补记按时交”时记的是截止时间）
+    h.done = past && !h.late ? due : t; h.doneDay = past && !h.late ? h.due : ds(now); h.at = t; h.rv = ''; return h; // at：真正点下去的时刻（done 在“过后补记按时交”时记的是截止时间）
   }
   function reopenHw(st, id) { const h = st.homework.find(x => x.id === id); if (!h) return null; h.done = null; h.doneDay = ''; h.late = false; h.sy = false; h.q = false; h.gap = false; h.ack = false; h.at = null; return h; }
   const pending = st => st.homework.filter(h => !h.done).sort((a, b) => dueTs(a) - dueTs(b) || (a.created < b.created ? -1 : 1));
@@ -377,7 +380,7 @@
     };
   }
   // 画面要不要重画：日期变了、有作业刚过了截止时间、或者“下一份还剩多久”那句话该变了
-  function tick(st, now) { const t = now.getTime(), p = st.homework.filter(h => !h.done), next = p.filter(h => dueTs(h) >= t).sort((a, b) => dueTs(a) - dueTs(b))[0]; return ds(now) + '/' + st.homework.filter(h => dueTs(h) < t).length + '/' + p.filter(h => dueTs(h) < t).length + '/' + (next ? leftText(dueTs(next) - t) : ''); } // 第二个数：已经到期的一共几份（交了的也算，按时率要跟着变）
+  function tick(st, now) { const t = now.getTime(), p = st.homework.filter(h => !h.done), next = p.filter(h => dueTs(h) >= t).sort((a, b) => dueTs(a) - dueTs(b))[0]; return ds(now) + '/' + st.homework.filter(h => dueTs(h) < t).length + '/' + p.filter(h => dueTs(h) < t).length + '/' + (next ? leftText(dueTs(next) - t) : '') + '/' + (tonight(st, now).late ? 1 : 0); } // 第二个数：已经到期的一共几份（交了的也算，按时率要跟着变）
   // 某一天做到了几项饮食目标。今天按现在的目标数；以前的天按那天自己留下的勾数，改了目标也不会把以前做到的抹掉
   const dietCount = (st, d, today) => { const x = st.diet[d]; return !x ? 0 : d === today ? st.settings.goals.filter(g => isOn(x, g)).length : Object.keys(x.checks).filter(k => x.checks[k] === true).length; };
   // ---------- 每门课的分数走势、今日动作、每餐常吃的 ----------
@@ -459,6 +462,76 @@
     const need = Math.ceil((b[j][0] * (F0 + full) / 100 - S0) * 10 - 1e-9) / 10; return { letter: b[j][1], need: Math.max(0, need), can: need <= full };
   }
   // “学校说交了、不知道迟没迟”的那份：人来定
+  // ---------- 今晚做什么 ----------
+  // 要做的：过期的、今天到期的、明天到期的作业，加上“该复习了”的考试。没填时长的按 30 分钟估。
+  // 排法：谁的截止早谁先（今晚以后才到期的，都算“今晚做完”那个点）。最晚几点开始：保证每一份都赶在自己的截止前做完
+  const GUESS = 30;
+  // 这场考试今天是不是该复习：没考、设了提前几天、已经进了那几天、还没到考试当天
+  const inReview = (h, today) => h.kind === 'exam' && !h.done && h.prep > 0 && h.due > today && diffDays(h.due, today) <= h.prep;
+  function tonight(st, now) {
+    const today = ds(now), t = now.getTime(), tom = addDays(today, 1), d0 = pd(today), [eh, em] = st.settings.endAt.split(':').map(Number);
+    const end = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), eh, em, 0).getTime(), items = [];
+    for (const h of st.homework) {
+      if (h.done) continue; const due = dueTs(h);
+      if (h.kind !== 'exam') { if (h.due <= tom) items.push({ h, rev: false, over: due < t, due: due < t ? null : due, dl: due < t ? end : Math.min(end, due) }); }
+      else if (inReview(h, today) && h.rv !== today) items.push({ h, rev: true, over: false, dl: end });
+    }
+    items.sort((a, b) => a.dl - b.dl || (a.rev ? 1 : 0) - (b.rev ? 1 : 0) || dueTs(a.h) - dueTs(b.h) || (a.h.id < b.h.id ? -1 : 1));
+    let total = 0, start = Infinity, guess = 0;
+    items.forEach(x => { x.guess = x.h.mins == null; x.mins = x.guess ? GUESS : x.h.mins; if (x.guess) guess++; total += x.mins; start = Math.min(start, x.dl - total * 60000); });
+    if (!items.length) return { items, total: 0, guess: 0, start: null, late: false, begin: null, finish: null, end, miss: [], overEnd: false };
+    const late = start < t, begin = late ? t : start; let cum = 0;
+    if (late) { // 来不及了：先保住还赶得上的真截止，过期的、复习、只是“今晚做完”的往后让。保得住的份数是所有排法里最多的
+      const q = items.slice(), out = []; let cur = begin;
+      while (q.length) {
+        const keep = []; let c = cur; // 从现在起，最多能按时交哪几份：按截止先后一份份加，超了就去掉最费时间的那份
+        q.filter(x => x.due != null).sort((a, b) => a.due - b.due).forEach(x => { keep.push(x); c += x.mins * 60000; if (c > x.due) { let k = 0; keep.forEach((y, i) => { if (y.mins > keep[k].mins) k = i; }); c -= keep[k].mins * 60000; keep.splice(k, 1); } });
+        let pick = q[0]; c = cur + pick.mins * 60000; for (const x of keep) { if (x === pick) continue; c += x.mins * 60000; if (c > x.due) { pick = keep[0]; break; } } // 先做排在最前的那件会不会害得别的赶不上：会，就先做最急的那份
+        out.push(pick); q.splice(q.indexOf(pick), 1); cur += pick.mins * 60000;
+      }
+      items.length = 0; out.forEach(x => items.push(x));
+    }
+    items.forEach(x => { x.at = begin + cum * 60000; cum += x.mins; x.miss = x.due != null && begin + cum * 60000 > x.due ? Math.ceil((begin + cum * 60000 - x.due) / 60000) : 0; }); // miss：照这样排，这一件会比它自己的截止晚几分钟
+    const finish = begin + total * 60000;
+    return { items, total, guess, start, late, begin, finish, end, miss: items.filter(x => x.miss), overEnd: finish > end }; // late 有两种：某一件赶不上自己的截止（miss），或者总量超过了“几点前做完”（overEnd）
+  }
+  function setEndAt(st, v) { if (!isTime(v)) return null; st.settings.endAt = v; return true; }
+  // 今天复习过了：再点一下取消
+  function markReview(st, id, today) { const h = st.homework.find(x => x.id === id); if (!h || h.kind !== 'exam' || h.done || !isDate(today)) return null; h.rv = h.rv === today ? '' : today; return h; }
+  // 还没考的考试，最近的在前
+  function exams(st, now) { const t = now.getTime(), today = ds(now); return st.homework.filter(h => h.kind === 'exam' && !h.done && dueTs(h) >= t).sort((a, b) => dueTs(a) - dueTs(b)).map(h => ({ h, days: diffDays(h.due, today) })); }
+  const durText = m => m < 60 ? m + ' 分钟' : Math.floor(m / 60) + ' 小时' + (m % 60 ? ' ' + (m % 60) + ' 分' : '');
+  const clock = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  // 钟点前面带上是哪天：排到半夜以后的，不能只写一个看着正常的钟点
+  const when = (ms, now) => { const k = diffDays(ds(new Date(ms)), ds(now)); return (k <= 0 ? '' : k === 1 ? '明天 ' : k === 2 ? '后天 ' : k + ' 天后 ') + clock(ms); };
+
+  // ---------- 加到手机日历：把没交的作业、没考的考试写成一个日历文件（.ics）----------
+  // 全在本机生成，不经过任何服务器。每条带两次提醒：前一晚 8 点；有钟点的再加提前 2 小时，没钟点的加当天早上 7 点
+  // 不写 METHOD：这是自己导入用的文件，不是发给别人的邀请
+  const icsEsc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const icsFold = line => { let out = '', n = 0; for (const ch of line) { const c = ch.codePointAt(0), b = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; if (n + b > 73) { out += '\r\n '; n = 1; } out += ch; n += b; } return out; };
+  function toIcs(st, now) {
+    const t = now.getTime(), z = n => String(n).padStart(2, '0'), ymd = s => s.replace(/-/g, '');
+    const stamp = now.getUTCFullYear() + z(now.getUTCMonth() + 1) + z(now.getUTCDate()) + 'T' + z(now.getUTCHours()) + z(now.getUTCMinutes()) + z(now.getUTCSeconds()) + 'Z';
+    const list = st.homework.filter(h => !h.done && dueTs(h) >= t).sort((a, b) => dueTs(a) - dueTs(b)).slice(0, 300);
+    const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//rigeng//rigeng 1.0//ZH', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + icsEsc('日更作业')];
+    const alarm = (trig, text) => L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEsc(text), 'TRIGGER:' + trig, 'END:VALARM');
+    for (const h of list) {
+      const c = st.courses.find(x => x.id === h.courseId), ex = h.kind === 'exam', sum = (ex ? '考试：' : '交：') + h.title + (c ? '（' + c.name + '）' : '');
+      L.push('BEGIN:VEVENT', 'UID:' + h.id + '@rigeng.local', 'DTSTAMP:' + stamp);
+      if (h.time) { const [hh, mm] = h.time.split(':').map(Number); L.push('DTSTART:' + ymd(h.due) + 'T' + z(hh) + z(mm) + '00'); }
+      else L.push('DTSTART;VALUE=DATE:' + ymd(h.due), 'DTEND;VALUE=DATE:' + ymd(addDays(h.due, 1)));
+      L.push('SUMMARY:' + icsEsc(sum)); if (h.note) L.push('DESCRIPTION:' + icsEsc(h.note));
+      L.push('TRANSP:TRANSPARENT');
+      // 提醒写的是“比开始早多少分钟”。按真实的日期算，换夏令时那天也还是前一晚 8 点、早上 7 点
+      const [y, mo, dd] = h.due.split('-').map(Number), eve = new Date(y, mo - 1, dd - 1, 20, 0, 0).getTime(), gap = (a, b) => Math.round((a - b) / 60000);
+      if (h.time) { const [hh, mm] = h.time.split(':').map(Number); alarm('-PT' + gap(new Date(y, mo - 1, dd, hh, mm, 0).getTime(), eve) + 'M', sum); alarm('-PT2H', sum); }
+      else { const day0 = new Date(y, mo - 1, dd, 0, 0, 0).getTime(); alarm('-PT' + gap(day0, eve) + 'M', sum); alarm('PT' + gap(new Date(y, mo - 1, dd, 7, 0, 0).getTime(), day0) + 'M', sum); }
+      L.push('END:VEVENT');
+    }
+    L.push('END:VCALENDAR');
+    return { n: list.length, text: L.map(icsFold).join('\r\n') + '\r\n' };
+  }
   function confirmHw(st, id, late) { const h = st.homework.find(x => x.id === id); if (!h || !h.q) return null; h.late = !!late; h.q = false; h.sy = false; return h; }
   // ---------- 放到网上的那份学校作业是加密的 ----------
   // 密钥：32 个随机字节，写成 43 个字符（base64url）。只在自己的电脑和手机里，不进记录、不进备份
@@ -474,5 +547,5 @@
   }
   // 这个地址是不是“自己电脑上 / 家里 Wi-Fi 里”：是的话读没加密的 sync.json；不是（放在网上的）只读加密的
   const isLocalHost = h => /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(String(h));
-  return { setLift, lastLift, upNeed, ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
+  return { inReview, when, tonight, setEndAt, markReview, exams, durText, clock, toIcs, GUESS, setLift, lastLift, upNeed, ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
 });

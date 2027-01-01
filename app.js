@@ -111,8 +111,10 @@ function dueLabel(h, n) {
 }
 function hwRow(h, n) {
   const st = C.hwState(h, n), c = course(h.courseId), ex = h.kind === 'exam';
-  return `<div class="row hw ${st}" data-k="${esc((h.title + ' ' + (c ? c.name : '')).toLowerCase())}"><button class="ck" data-a="done" data-id="${h.id}" aria-label="${ex ? '考完了' : '交了'}：${esc(h.title)}"></button><button class="rb" data-a="sheet" data-s="hw" data-id="${h.id}"><b>${ex ? '<i class="tag">考试</i>' : ''}${esc(h.title)}</b><span>${c ? esc(c.name) + ' · ' : ''}<em>${dueLabel(h, n)}</em></span></button></div>`;
+  return `<div class="row hw ${st}" data-k="${esc((h.title + ' ' + (c ? c.name : '')).toLowerCase())}"><button class="ck" data-a="done" data-id="${h.id}" aria-label="${ex ? '考完了' : '交了'}：${esc(h.title)}"></button><button class="rb" data-a="sheet" data-s="hw" data-id="${h.id}"><b>${ex ? '<i class="tag">考试</i>' : ''}${esc(h.title)}</b><span>${c ? esc(c.name) + ' · ' : ''}<em>${dueLabel(h, n)}</em>${h.mins && !ex ? ' · ' + C.durText(h.mins) : ''}</span></button></div>`;
 }
+// 进了复习期的考试：一个写着字的按钮，点了算今天复习过，再点取消。和“交了 / 考完了”的圆圈分开，不会点错
+function revBtn(h) { if (!C.inReview(h, today())) return ''; const on = h.rv === today(); return `<button class="btn sm ghost rv${on ? ' on' : ''}" data-a="rev" data-id="${h.id}" aria-pressed="${on}">${on ? '已复习 ✓' : '今天复习了'}</button>`; }
 function spark(vals, cls = '') {
   if (vals.length < 2) return '';
   const lo = Math.min(...vals), hi = Math.max(...vals), sp = hi - lo || 1, n = vals.length;
@@ -162,15 +164,20 @@ function vToday() {
     <button class="line" data-a="sheet" data-s="hw">记第一份作业<i>›</i></button><button class="line" data-a="sheet" data-s="course">加一门课，算 GPA<i>›</i></button><button class="line" data-a="sheet" data-s="plan">排每周哪天训练<i>›</i></button><button class="line" data-a="sheet" data-s="goals">改每天的饮食目标<i>›</i></button>
     <button class="link" data-a="hide-start">知道了，不再提示</button></section>`;
   // 下一份：最快要到点的那一个
-  if (v.next) { const x = v.next, c = course(x.courseId), ex = x.kind === 'exam'; h += `<section class="card next ${C.hwState(x, n)}${C.dueTs(x) - n.getTime() <= 2 * 3600e3 ? ' hot' : ''}"><div class="nl">${ex ? '下一场考试' : '下一份要交的'}<b>${v.left}</b></div><div class="row hw"><button class="rb" data-a="sheet" data-s="hw" data-id="${x.id}"><b>${esc(x.title)}</b><span>${c ? esc(c.name) + ' · ' : ''}${dueLabel(x, n)}</span></button><button class="btn big" data-a="done" data-id="${x.id}">${ex ? '考完了' : '交了'}</button></div>${x.ext && !ex ? '<p class="hint c">点“交了”只是在这里记一下。真正提交要在 Classroom 里。</p>' : ''}</section>`; }
+  if (v.next) { const x = v.next, c = course(x.courseId), ex = x.kind === 'exam'; h += `<section class="card next ${C.hwState(x, n)}${C.dueTs(x) - n.getTime() <= 2 * 3600e3 ? ' hot' : ''}"><div class="nl">${ex ? '下一场考试' : '下一份要交的'}<b>${v.left}</b></div><div class="row hw"><button class="rb" data-a="sheet" data-s="hw" data-id="${x.id}"><b>${esc(x.title)}</b><span>${c ? esc(c.name) + ' · ' : ''}${dueLabel(x, n)}</span></button><button class="btn big" data-a="done" data-id="${x.id}">${ex ? '考完了' : '交了'}</button></div>${x.ext && !ex ? '<p class="hint c">点“交了”只是在这里记一下。真正提交要在 Classroom 里。</p>' : ''}${ex && C.inReview(x, v.today) ? `<div class="acts revline">${revBtn(x)}<span>${C.diffDays(x.due, v.today) === 1 ? '明天考' : `还有 ${C.diffDays(x.due, v.today)} 天考`}</span></div>` : ''}</section>`; }
   // 作业：过期的最多列三份（最近过期的），再列三天内的
-  const overShow = v.over.slice(-3), rest = v.soon.slice(1), show = rest.slice(0, 2), more = v.later + rest.length - show.length; // 三天内的最多再列两份，首页不拉太长
+  const tn = C.tonight(S, n), exs = C.exams(S, n).filter(x => !v.next || x.h.id !== v.next.id), t0 = n.getTime();
+  const overShow = v.over.slice(-3), rest = v.soon.slice(1).filter(x => x.kind !== 'exam'), show = rest.slice(0, 2), more = C.pending(S).filter(x => x.kind !== 'exam' && C.dueTs(x) >= n.getTime()).length - (v.next && v.next.kind !== 'exam' ? 1 : 0) - show.length; // 三天内的最多再列两份，首页不拉太长
   h += `<section class="card"><div class="ch"><h2>作业</h2><button class="link" data-a="tab" data-t="hw" data-h="todo">全部${more ? `（后面还有 ${more} 份）` : ''} ›</button></div>`;
   if (v.over.length > 3) h += `<button class="line bad" data-a="tab" data-t="hw" data-h="todo">还有 ${v.over.length - 3} 份过期更久的<i>›</i></button>`;
+  if (tn.items.length) h += `<button class="line plan${tn.miss.length ? ' late' : ''}" data-a="sheet" data-s="tonight"><span>今晚 ${tn.items.length} 件，约 ${C.durText(tn.total)}</span><b>${tn.late ? '现在就开始' : `最晚 ${C.clock(tn.start)} 开始`}</b><i>›</i></button>`;
   h += overShow.map(x => hwRow(x, n)).join('') + show.map(x => hwRow(x, n)).join('');
-  if (!overShow.length && !rest.length && !(!v.next && v.far)) h += empty(v.next ? '三天内就上面这一份。' : S.homework.length ? '没有要交的了。' : '还没记作业。老师一布置，点下面的 ＋ 记下来。');
-  if (!v.next && v.far) h += `<p class="hint far">三天内没有要交的。下一份：${esc(v.far.title)}（${dueLabel(v.far, n)}）</p>`;
+  // 这一块只说作业。考试在下面自己那一块，不混进来
+  const hwNext = v.next && v.next.kind !== 'exam', farHw = !hwNext && !rest.length ? C.pending(S).find(x => x.kind !== 'exam' && C.dueTs(x) >= t0) : null;
+  if (farHw) h += `<p class="hint far">三天内没有要交的。下一份：${esc(farHw.title)}（${dueLabel(farHw, n)}）</p>`;
+  else if (!overShow.length && !rest.length) h += empty(hwNext ? '三天内就上面这一份。' : S.homework.length ? '没有要交的了。' : '还没记作业。老师一布置，点下面的 ＋ 记下来。');
   h += `</section>`;
+  if (exs.length) h += `<section class="card"><div class="ch"><h2>考试</h2><button class="link" data-a="sheet" data-s="exam">＋ 记考试</button></div>${exs.slice(0, 3).map(x => { const c = course(x.h.courseId); return `<div class="row exam"><button class="rb" data-a="sheet" data-s="hw" data-id="${x.h.id}"><b>${esc(x.h.title)}</b><span>${c ? esc(c.name) + ' · ' : ''}${dueLabel(x.h, n)}${x.h.prep && !C.inReview(x.h, v.today) ? ` · 提前 ${x.h.prep} 天复习` : ''}</span></button>${revBtn(x.h)}<span class="cd">${x.days <= 0 ? '今天' : x.days === 1 ? '明天' : `<b>${x.days}</b> 天`}</span></div>`; }).join('')}${exs.length > 3 ? `<button class="line" data-a="tab" data-t="hw" data-h="todo">还有 ${exs.length - 3} 场<i>›</i></button>` : ''}</section>`;
   // 两小块：GPA、这一周练了哪几天
   const best = C.bestStep(S), dots = C.weekDots(S, v.today), gl = gpaTrend();
   h += `<div class="tiles"><button class="tile" data-a="tab" data-t="gpa"><span class="lab"><span>GPA</span><span>各科 ›</span></span>${spark(gl)}${v.gpa == null ? '<span class="say">还没有成绩</span>' : `<span class="dmw">${dm(f2(v.gpa))}</span>`}<span class="sub">${v.gpa == null ? '点进去给课填上分数' : best ? `${esc(best.course.name)} 再 ${C.showNeed(best.need)} 分到 ${esc(best.letter)}` : '每门都在最高档'}</span></button>
@@ -219,6 +226,7 @@ function vHw() {
     if (!p.length) return h + `<section class="card">${empty('没有要交的作业。', '<button class="btn" data-a="sheet" data-s="hw">＋ 记作业</button>')}</section>`;
     const G = [['over', '过期了'], ['today', '今天'], ['tom', '明天'], ['week', '这几天'], ['later', '以后']];
     G.forEach(([k, name]) => { const list = p.filter(x => C.hwState(x, n) === k); if (list.length) h += `<section class="card"><div class="ch"><h2 class="${k === 'over' ? 'bad' : ''}">${name}</h2></div>${list.map(x => hwRow(x, n)).join('')}</section>`; });
+    if (p.some(x => C.dueTs(x) >= n.getTime())) h += `<button class="card line solo" data-a="sheet" data-s="cal">到点让手机提醒：加到手机日历<i>›</i></button>`;
     return h;
   }
   if (!done.length) return h + `<section class="card">${empty('交了的作业会出现在这里。')}</section>`;
@@ -285,17 +293,33 @@ const SH = {
     const h = d.id ? S.homework.find(x => x.id === d.id) : null, t = today(), keep = d.keep || {};
     if (d.id && !h) return null;
     const kind = h ? h.kind : d.kind || 'hw', cid = h ? h.courseId : keep.courseId || '', due = h ? h.due : keep.due || C.addDays(t, 1), ex = kind === 'exam', it = h ? C.itemOfHw(S, h.id) : null;
+    const m = h ? h.mins : null, pr = h && ex ? h.prep : 3, ML = [[15, '15 分'], [30, '30 分'], [45, '45 分'], [60, '1 小时'], [90, '1.5 小时'], [120, '2 小时']], PL = [[0, '不用'], [1, '1 天'], [3, '3 天'], [5, '5 天'], [7, '7 天']];
+    const m2 = m != null && !ML.some(x => x[0] === m) ? m : '', p2 = PL.some(x => x[0] === pr) ? '' : pr; // 不在快捷选项里的：写在“自己写”的框里
     const days = [0, 1, 2, 3, 4, 5, 6].map(i => { const v = C.addDays(t, i); return [v, i < 3 ? ['今天', '明天', '后天'][i] : WD[C.dow(v)]]; }), inQ = days.some(x => x[0] === due);
     let b = `<form data-f="hw"><input type="hidden" name="id" value="${h ? h.id : ''}">
       <div class="chips k">${chip('kind', 'hw', '作业', !ex)}${chip('kind', 'exam', '考试', ex)}</div>
       ${field('内容', `<input name="title" maxlength="60" required autocomplete="off" enterkeyhint="done" placeholder="比如：练习册 P12–15" value="${h ? esc(h.title) : ''}" ${h ? '' : 'autofocus'}>`)}
       <div class="f"><span>哪门课${it ? '（记过分数，分数会跟着换课）' : ''}</span><div class="chips row1">${S.courses.map(c => chip('course', c.id, c.name, c.id === cid)).join('')}${it ? '' : chip('course', '', '不选', !cid)}</div><input name="newCourse" maxlength="24" autocomplete="off" placeholder="或者写一门新课的名字"></div>
       <div class="f"><span id="duelab">${ex ? '哪天考' : '哪天交'}</span><div class="chips">${days.map(([v, l]) => chip('dueq', v, l, v === due)).join('')}</div><input type="date" name="due" value="${inQ ? '' : due}" aria-label="其他日期"></div>
-      <details${h && (h.time || h.note) ? ' open' : ''}><summary>几点、备注（可不填）</summary>${field('几点（不填就是当天结束前）', `<input type="time" name="time" value="${h ? h.time : ''}">`)}${field('备注', `<input name="note" maxlength="200" autocomplete="off" value="${h ? esc(h.note) : ''}">`)}</details>
+      <div class="f"><span id="minlab">${ex ? '每天复习多久' : '大概要做多久'}</span><div class="chips">${ML.map(([v, l]) => chip('mins', String(v), l, m === v)).join('')}${chip('mins', '', '没想好', m == null)}</div></div>
+      <div class="f" id="prepf"${ex ? '' : ' hidden'}><span>提前几天开始复习</span><div class="chips">${PL.map(([v, l]) => chip('prep', String(v), l, pr === v)).join('')}</div></div>
+      <details${(h && (h.time || h.note)) || m2 !== '' || p2 !== '' ? ' open' : ''}><summary>几点、备注、别的时长（可不填）</summary>${field('几点（不填就是当天结束前）', `<input type="time" name="time" value="${h ? h.time : ''}">`)}${field('要多久，自己写（分钟，最多 600）', `<input type="number" inputmode="numeric" name="mins2" value="${m2}">`)}<label class="f" id="prep2f"${ex ? '' : ' hidden'}><span>提前几天复习，自己写（最多 14）</span><input type="number" inputmode="numeric" name="prep2" value="${p2}"></label>${field('备注', `<input name="note" maxlength="200" autocomplete="off" value="${h ? esc(h.note) : ''}">`)}</details>
       <div class="acts"><button class="btn big" value="save">保存</button>${h ? '' : '<button class="btn big ghost" value="more">保存，再记一份</button>'}</div></form>`;
     if (h) b += `<div class="acts sub">${gcUrl(h) ? `<a class="btn ghost" href="${gcUrl(h)}" target="_blank" rel="noopener noreferrer">在 Classroom 里打开</a>` : ''}${h.done ? `<button class="btn ghost" data-a="reopen" data-id="${h.id}">改回没交</button>` : ''}<button class="btn ghost bad" data-a="del-hw" data-id="${h.id}">删掉</button></div>`;
     return [h ? '改一下' : ex ? '记考试' : '记作业', b];
   },
+  // 今晚做什么：按先后排好，每一件几点开始
+  tonight() {
+    const n = now(), tn = C.tonight(S, n), E = S.settings.endAt;
+    const m0 = tn.miss[0], fin = C.when(tn.finish, n);
+    let say = `最晚 ${C.when(tn.start, n)} 开始，${fin} 做完。`;
+    if (tn.late) say = (m0 ? `<b class="bad">${esc(m0.h.title)} ${C.when(m0.due, n)} 截止，现在开始做也要晚 ${C.durText(m0.miss)}。${tn.miss.length > 1 ? `另外还有 ${tn.miss.length - 1} 件也赶不上。` : ''}</b>` : '') + (tn.overEnd ? `${n.getTime() > tn.end ? `已经过了 ${E}` : `${E} 前做不完`}。现在开始，要做到 ${fin}。` : `现在开始，${fin} 全部做完。`);
+    let b = tn.items.length ? `<p class="p">一共约 ${C.durText(tn.total)}。${say}</p>${tn.items.map(x => `<div class="mini pl"><button class="ck" data-a="${x.rev ? 'rev' : 'done'}" data-set="1" data-id="${x.h.id}" aria-label="${x.rev ? '今天复习过了' : '交了'}：${esc(x.h.title)}"></button><i>${C.when(x.at, n)}</i><button class="t" data-a="sheet" data-s="hw" data-id="${x.h.id}">${x.rev ? '<i class="tag">复习</i>' : x.over ? '<i class="tag">过期</i>' : ''}${esc(x.h.title)}${x.due != null && (x.h.time || x.miss) ? `<small class="${x.miss ? 'bad' : ''}">${C.when(x.due, n)} 截止</small>` : ''}</button><b>${x.guess ? '约 ' : ''}${C.durText(x.mins)}</b></div>`).join('')}<p class="hint">做完一件点一下圆圈，后面的时间会重新排。${tn.items.some(x => !x.rev && x.h.ext) ? '学校的作业先在 Classroom 里交了再点。' : ''}${tn.guess ? `有 ${tn.guess} 件没填要多久，先按每件 ${C.GUESS} 分钟算，点名字进去可以填。` : ''}</p>` : '<p class="p">今晚没有一定要做的。</p>';
+    b += `<form data-f="endat">${field('每天几点前做完', `<input type="time" name="endAt" required value="${E}">`)}<div class="acts"><button class="btn">保存</button></div></form>`;
+    return ['今晚做什么', b];
+  },
+  // 加到手机日历
+  cal() { const r = C.toIcs(S, now()); return ['加到手机日历', r.n ? `<p class="p">把还没到期的 ${r.n} 项作业和考试做成一个日历文件。下载后用日历打开，确认加进去了，再看一眼提醒在不在。</p><details><summary>几点提醒、要注意什么</summary><p class="hint">每一项前一晚 8 点提醒。写了钟点的，提前 2 小时再提醒；没写钟点的，当天早上 7 点再提醒。</p><p class="hint">文件在这台设备上生成，不传到网上。里面有课名、作业标题和备注；你的日历要是会同步到云端，这些也会跟着去。</p><p class="hint">作业改了日期、交了以后，日历里那条不会跟着变。重复导入可能出现重复的。</p></details><div class="acts"><button class="btn big" data-a="ics">生成日历文件</button></div>` : '<p class="p">现在没有还没到期的作业或考试。</p>']; },
   late(d) { const h = S.homework.find(x => x.id === d.id); return h ? ['是按时交的吗？', `<p class="p">“${esc(h.title)}”的截止时间已经过了。</p><div class="acts"><button class="btn big" data-a="late" data-id="${h.id}" data-v="0">按时交了，现在才点</button><button class="btn big ghost" data-a="late" data-id="${h.id}" data-v="1">迟交了</button></div>`] : null; },
   score(d) {
     const h = d.id ? S.homework.find(x => x.id === d.id) : null, cid = h ? h.courseId : d.cid || '', fixed = course(cid);
@@ -384,14 +408,16 @@ function baseOf(name, d) {
   if (name === 'lift') return JSON.stringify([T.routine[C.dow(today())], S.lifts[today()] || {}]);
   if (name === 'menu') return JSON.stringify(T.menu);
   if (name === 'sync') return T.since;
+  if (name === 'tonight') return T.endAt;
   return '';
 }
 // 动过了：表单里你没碰的地方换成最新的，你改过的留着，然后让你看一眼再存。不会用表单里的旧内容悄悄盖掉别处刚改的
 function stale() {
   syncFromStorage();
   if (baseOf(sheet.name, sheet.data) !== sheet.base) {
-    const name = sheet.name, from = sheet.data.from; render(); openSheet(name, Object.assign({}, sheet.data, { draft: draftOf(), was: sheet.orig, clash: clashUnits() }), true);
-    if (!sheet && from) openSheet('course', { id: from.id, draft: from.draft, was: from.was, clash: from.clash }, true); // 这条没了，但它是从课里点进来的：回到那门课，课里写了一半的还在
+    const name = sheet.name, from = sheet.data.from, back = sheet.data.back; render(); openSheet(name, Object.assign({}, sheet.data, { draft: draftOf(), was: sheet.orig, clash: clashUnits() }), true);
+    if (!sheet && from) openSheet('course', { id: from.id, draft: from.draft, was: from.was, clash: from.clash }, true);
+    if (!sheet && back) openSheet('tonight', { draft: back.draft, was: back.was, clash: back.clash }, true); // 是从今晚那张表点进来的：回到那张表 // 这条没了，但它是从课里点进来的：回到那门课，课里写了一半的还在
     toast(sheet && sheet.name === name ? (sheet.clash.length ? '这条刚在别的页面改过。有一处你和那边改得不一样，上面选一下再保存' : '这条刚在别的页面改过。你没动的地方已经换成最新的，你改的还在。看一眼，再点保存') : '这条在别的页面已经删掉或处理过了，这里不用再存'); return true;
   }
   if (sheet.clash.length) { toast('上面有一处要你选：用你写的，还是用别的页面刚改的'); $('#sheet .pb').scrollTop = 0; return true; }
@@ -411,14 +437,16 @@ function drawClash(stay) { const pb = $('#sheet .pb'); if (!pb) return; pb.query
 function draftOf() { const f = $('#sheet form'); if (!f) return null; const d = {}; f.querySelectorAll('[name]').forEach(e => { if (e.type === 'hidden' || e.type === 'file') return; if (e.type === 'radio') { if (!(e.name in d)) d[e.name] = ''; if (e.checked) d[e.name] = e.value; } else if (e.type === 'checkbox') d[e.name] = e.checked; else d[e.name] = e.value; }); return d; }
 // 把“我写的”合到“最新的”上：我动过的字段用我的，没动过的用最新的。was 是表单刚打开时的样子，用来看我动过哪些。
 // 成对的控件（快捷选项和自己写的框）当成一个值：动了其中一个，两个都用我的
-const PAIRS = [['due', 'dueq'], ['minutes', 'minq'], ['type', 'type2'], ['course', 'newCourse']];
+const PAIRS = [['due', 'dueq'], ['minutes', 'minq'], ['type', 'type2'], ['course', 'newCourse'], ['mins', 'mins2'], ['prep', 'prep2']];
 function merge(mine, was, fresh) {
   const m = Object.assign({}, fresh), moved = k => k in mine && mine[k] !== was[k];
   Object.keys(fresh).forEach(k => { if (moved(k)) m[k] = mine[k]; });
   PAIRS.forEach(([a, b]) => { if (moved(a) || moved(b)) [a, b].forEach(k => { if (k in fresh && k in mine) m[k] = mine[k]; }); });
   return m;
 }
-function applyDraft(d) { const f = $('#sheet form'); if (!f || !d) return; f.querySelectorAll('[name]').forEach(e => { if (!(e.name in d) || e.type === 'hidden' || e.type === 'file') return; if (e.type === 'radio') e.checked = e.value === d[e.name]; else if (e.type === 'checkbox') e.checked = d[e.name]; else e.value = d[e.name]; }); const c = $('#custom'); if (c && d.scale) c.hidden = d.scale !== 'custom'; }
+function applyDraft(d) { const f = $('#sheet form'); if (!f || !d) return; f.querySelectorAll('[name]').forEach(e => { if (!(e.name in d) || e.type === 'hidden' || e.type === 'file') return; if (e.type === 'radio') e.checked = e.value === d[e.name]; else if (e.type === 'checkbox') e.checked = d[e.name]; else e.value = d[e.name]; }); const c = $('#custom'); if (c && d.scale) c.hidden = d.scale !== 'custom'; kindUi(); }
+// 作业表单里跟着“作业 / 考试”变的字和选项。点切换、带着草稿重画，都走这里
+function kindUi() { const f = $('#sheet form[data-f="hw"]'); if (!f) return; const ex = f.elements.kind.value === 'exam'; $('#duelab').textContent = ex ? '哪天考' : '哪天交'; $('#minlab').textContent = ex ? '每天复习多久' : '大概要做多久'; $('#prepf').hidden = !ex; $('#prep2f').hidden = !ex; if (!f.elements.id.value) $('#sheet .ph h2').textContent = ex ? '记考试' : '记作业'; }
 function openSheet(name, data = {}, keepToast) {
   const r = SH[name] && SH[name](data); if (!r) return closeSheet();
   sheet = { name, data: Object.assign({}, data, { draft: null, was: null, clash: null }), base: baseOf(name, data), clash: [] }; const el = $('#sheet'); if (!keepToast) { clearTimeout(toastT); $('#toast').className = ''; undoTok = null; } // 上一条提示收掉，免得挡住表单的按钮
@@ -437,7 +465,7 @@ function openSheet(name, data = {}, keepToast) {
 function closeSheet() { sheet = null; pendingFn = null; $('#sheet').hidden = true; $('#sheet').innerHTML = ''; document.body.classList.remove('lock'); }
 function redraw() { if (!sheet) return; const pb = $('#sheet .pb'), top = pb ? pb.scrollTop : 0; openSheet(sheet.name, Object.assign({}, sheet.data, { draft: draftOf(), was: sheet.orig, clash: clashUnits() }), true); if ($('#sheet .pb')) $('#sheet .pb').scrollTop = top; }
 // 从课里点进去的表单（记分数、改作业）用完了：回到那门课，课的表单里写了一半的东西合到最新的上面
-function leave(keepToast) { const b = sheet && sheet.data.from; if (!b) return closeSheet(); openSheet('course', { id: b.id, draft: b.draft, was: b.was, clash: b.clash }, keepToast); if (sheet && sheet.clash.length) toast('这门课刚在别的页面改过，有一处和你写的不一样，上面选一下'); }
+function leave(keepToast) { const b = sheet && sheet.data.from, k = sheet && sheet.data.back; if (k) return openSheet('tonight', { draft: k.draft, was: k.was, clash: k.clash }, keepToast); if (!b) return closeSheet(); openSheet('course', { id: b.id, draft: b.draft, was: b.was, clash: b.clash }, keepToast); if (sheet && sheet.clash.length) toast('这门课刚在别的页面改过，有一处和你写的不一样，上面选一下'); }
 function confirmDo(title, text, yes, fn, danger = true) { openSheet('confirm', { title, text, yes, danger }); pendingFn = fn; }
 
 // ---------- 画面 ----------
@@ -458,17 +486,21 @@ function render() {
 }
 
 // ---------- 点按钮 ----------
+// 在“今晚做什么”那张表里点完一件：表还开着，剩下的重新排
+const planAgain = () => { if (sheet && sheet.name === 'tonight') redraw(); };
+// 从今晚那张表点出去（改作业、问是不是按时交的）：记下表里还没保存的东西，回来时带着
+const planBack = () => sheet && sheet.name === 'tonight' ? { draft: draftOf(), was: sheet.orig, clash: clashUnits() } : null;
 const A = {
   tab(d) { if (tab !== d.t) hwQ = ''; if (d.h) hwTab = d.h; if (tab !== d.t || d.h) { tab = d.t; render(); scrollTo(0, 0); enter(); } },
   hwtab(d) { hwTab = d.t; render(); },
   quick() { openSheet('quick'); },
   // 从“课”里点去记分数：把课那张表单里已经填的带着，回来时还在
-  sheet(d) { const from = sheet && sheet.name === 'course' && sheet.data.id && (d.s === 'score' || d.s === 'hw') ? { id: sheet.data.id, draft: draftOf(), was: sheet.orig, clash: clashUnits() } : null; openSheet(d.s, { id: d.id, cid: d.cid, m: d.m, from }); },
+  sheet(d) { const from = sheet && sheet.name === 'course' && sheet.data.id && (d.s === 'score' || d.s === 'hw') ? { id: sheet.data.id, draft: draftOf(), was: sheet.orig, clash: clashUnits() } : null; openSheet(d.s, { id: d.id, cid: d.cid, m: d.m, from, back: planBack() || (sheet && sheet.data.back) || null }); },
   close() { leave(false); },
   undo() {
     const t = undoTok; undoTok = null; clearTimeout(toastT); $('#toast').className = ''; if (!t) return;
     if (readRaw() !== t.after) { syncFromStorage(); render(); return toast('后来又改过别的，这一步撤销不了了'); }
-    replaceAll(revive(t.before), '撤销了', false);
+    replaceAll(revive(t.before), '撤销了', false); planAgain();
   },
   yes() { const f = pendingFn; closeSheet(); if (f) f(); },
   reload() { location.reload(); },
@@ -478,10 +510,10 @@ const A = {
   'copy-bad'() { const text = badRaw || readRaw(KEY + '.bad'), gen = badGen; if (!text) return toast('没有可以复制的，读不出的那份已经不在了'); copyText(text, () => { syncFromStorage(); if (badGen !== gen) { render(); return toast('读不出的记录又变了，请重新复制现在这份'); } holdSave = false; render(); toast('复制好了。贴到备忘录里留着，可以找人帮你修'); }); }, // 复制是要等一下才完成的：完成时要还是同一份，才解除
   done(d) {
     const h = S.homework.find(x => x.id === d.id), t = Date.now(); if (!h || h.done || t - lastDone < 300) return; // 连点两下时列表会挪位置，第二下不算，免得误交下一份
-    if (h.kind !== 'exam' && now().getTime() > C.dueTs(h)) return openSheet('late', { id: h.id });
-    lastDone = t; mutate(() => C.completeHw(S, h.id, now()), h.kind === 'exam' ? '考完了，辛苦' : '按时交了 ✓');
+    if (h.kind !== 'exam' && now().getTime() > C.dueTs(h)) return openSheet('late', { id: h.id, back: planBack() });
+    lastDone = t; if (mutate(() => C.completeHw(S, h.id, now()), h.kind === 'exam' ? '考完了，辛苦' : '按时交了 ✓')) planAgain();
   },
-  late(d) { if (mutate(() => C.completeHw(S, d.id, now(), d.v === '1'), d.v === '1' ? '已记为迟交' : '按时交了 ✓')) closeSheet(); },
+  late(d) { if (mutate(() => C.completeHw(S, d.id, now(), d.v === '1'), d.v === '1' ? '已记为迟交' : '按时交了 ✓')) leave(true); },
   reopen(d) { if (mutate(() => C.reopenHw(S, d.id), '改回没交')) leave(true); },
   'del-hw'(d) { if (mutate(() => C.delHw(S, d.id), '删掉了')) leave(true); },
   'del-course'(d) { const c = course(d.id), keep = { id: d.id, draft: draftOf(), was: sheet && sheet.orig, clash: clashUnits() }; if (c) confirmDo('删掉这门课？', `“${c.name}”和里面记的 ${c.items.length} 个分数都会删掉。作业会留着。`, '删掉', () => { if (!mutate(() => C.delCourse(S, d.id), '删掉了')) openSheet('course', keep, true); }); }, // 没删成就回到这门课的表单
@@ -494,6 +526,11 @@ const A = {
   ack(d) { mutate(() => C.ackHw(S, d.id), '好，这份不再提醒'); },
   unsubmit(d) { mutate(() => C.reopenHw(S, d.id), '改回没交了'); },
   sure(d) { mutate(() => C.confirmHw(S, d.id, d.l === '1'), d.l === '1' ? '记成迟交' : '记成按时交'); },
+  rev(d) { if (syncFromStorage()) render(); /* 先拿最新的再看：别的页面刚记的复习，不能因为这边还没收到就给取消了 */ const h = S.homework.find(x => x.id === d.id); if (h && d.set && h.rv === today()) return planAgain(); /* 今晚那张表里的圆圈只管“记上”：别的页面刚记过了，这里不会又给取消掉 */ if (h && mutate(() => C.markReview(S, d.id, today()), h.rv === today() ? `${h.title}：改回今天没复习` : `${h.title}：今天复习过了 ✓`)) planAgain(); },
+  ics() {
+    const r = C.toIcs(S, now()); if (!r.n) return toast('没有要加的');
+    try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.text], { type: 'text/calendar;charset=utf-8' })); a.download = `日更作业-${today()}.ics`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); closeSheet(); toast(`日历文件好了（${r.n} 项）。用日历打开，确认加进去了`); } catch (e) { toast('这个浏览器存不了文件'); }
+  },
   move(d) { const t = today(), had = S.workouts.some(w => w.date === t); if (mutate(() => C.toggleMove(S, t, d.n)) && !had && S.workouts.some(w => w.date === t)) toast('今天的动作全做完了 ✓'); },
   eat(d) { const t = today(), x = (S.diet[t] || { foods: [] }).foods.find(f => f.meal === d.m && f.text === d.x); mutate(() => x ? C.delFood(S, t, x.id) : C.addFood(S, t, { text: d.x, meal: d.m }, now()), '', { fail: '今天已经记满 40 条了' }); },
   'sync-now'() { pullSync(true); },
@@ -540,10 +577,13 @@ const tooMany = () => toast('课太多了，先删掉不用的');
 const F = {
   hw(fd, sub) {
     const title = fd.get('title').trim(), nc = (fd.get('newCourse') || '').trim(), due = fd.get('due') || fd.get('dueq'), id = fd.get('id');
-    if (!title) return toast('写一下内容'); if (!C.isDate(due)) return toast('选一下哪天'); if (stale()) return;
+    if (!title) return toast('写一下内容'); if (!C.isDate(due)) return toast('选一下哪天');
+    const m2 = (fd.get('mins2') || '').trim(), p2 = (fd.get('prep2') || '').trim(), isEx = fd.get('kind') === 'exam';
+    if (m2 && !(C.num(m2, 1, 600) != null && Number.isInteger(Number(m2)))) return toast('要多久：写 1 到 600 的整数（分钟）'); if (isEx && p2 && !(C.num(p2, 0, 14) != null && Number.isInteger(Number(p2)))) return toast('提前几天：写 0 到 14 的整数');
+    if (stale()) return;
     let cid = fd.get('course') || '';
     if (nc && !S.courses.some(c => c.name === nc) && S.courses.length >= C.MAX.courses) return tooMany();
-    const r = mutate(() => { if (nc) cid = (S.courses.find(c => c.name === nc) || C.addCourse(S, { name: nc })).id; const d = { title, courseId: cid, due, time: fd.get('time'), kind: fd.get('kind'), note: fd.get('note') }; return id ? C.editHw(S, id, d) : C.addHw(S, d, now()); }, id ? '改好了' : '记下了');
+    const r = mutate(() => { if (nc) cid = (S.courses.find(c => c.name === nc) || C.addCourse(S, { name: nc })).id; const d = { title, courseId: cid, due, time: fd.get('time'), kind: fd.get('kind'), note: fd.get('note'), mins: m2 || fd.get('mins'), prep: p2 || fd.get('prep') }; return id ? C.editHw(S, id, d) : C.addHw(S, d, now()); }, id ? '改好了' : '记下了');
     if (!r) return; if (sub === 'more') openSheet('hw', { kind: r.kind, keep: { courseId: cid, due } }); else leave(true);
   },
   score(fd) {
@@ -586,6 +626,7 @@ const F = {
     if (stale()) return; if (mutate(() => all.every((l, i) => C.setMenu(S, C.MEALS[i], l)) || null, '改好了')) closeSheet();
   },
   key(fd) { const raw = fd.get('key').trim(), m = /(?:^|#k=)([A-Za-z0-9_-]{43})$/.exec(raw); if (!m) return toast('这不像密钥：应该是 43 个字符，或者以 #k= 加 43 个字符结尾的链接'); adoptKey(m[1], r => { toast(KEYMSG[r]); if (r === 'ok' || r === 'same') { closeSheet(); toast(KEYMSG[r]); pullSync(true); } }); },
+  endat(fd) { const v = fd.get('endAt'); if (!C.isTime(v)) return toast('选一个时间'); if (stale()) return; if (mutate(() => C.setEndAt(S, v), `改好了：每天 ${v} 前做完`)) redraw(); },
   since(fd) { const d = fd.get('since'); if (!C.isDate(d)) return toast('选一个日期'); if (stale()) return; let r = null; if (mutate(() => (r = C.setSince(S, d)), `改好了：从 ${fmtD(d)} 起算`, { fail: '放在一边的太多了，没改成' })) { closeSheet(); if (r.out || r.back) toast(`改好了：从 ${fmtD(d)} 起算${r.out ? `，${r.out} 份更早的先放一边` : ''}${r.back ? `，${r.back} 份拿回来了` : ''}`, undoTok && undoTok.before); pullSync(false, true); } },
   plan(fd) {
     const g = fd.get('goal').trim(); if (g !== '' && C.num(g, 1, 14) == null) return toast('每周次数写 1 到 14，或者空着'); if (stale()) return;
@@ -607,15 +648,15 @@ document.addEventListener('change', e => {
   if (t.id === 'file' && t.files[0]) { if (t.files[0].size > 2e7) return toast('文件太大，不像是日更的备份'); const r = new FileReader(); r.onload = () => restore(String(r.result)); r.onerror = () => toast('读不了这个文件'); r.readAsText(t.files[0]); return; }
   if (!form) return;
   // 快捷选项和“自己写”的框，只留一个有值
-  const pair = { dueq: 'due', course: 'newCourse', type: 'type2', minq: 'minutes' };
+  const pair = { dueq: 'due', course: 'newCourse', type: 'type2', minq: 'minutes', mins: 'mins2', prep: 'prep2' };
   if (pair[t.name] && form.elements[pair[t.name]]) form.elements[pair[t.name]].value = '';
   if (t.name === 'scale') $('#custom').hidden = t.value !== 'custom';
   refreshClash();
-  if (t.name === 'kind') { $('#duelab').textContent = t.value === 'exam' ? '哪天考' : '哪天交'; if (!form.elements.id.value) $('#sheet .ph h2').textContent = t.value === 'exam' ? '记考试' : '记作业'; }
+  if (t.name === 'kind') kindUi();
 });
 document.addEventListener('input', e => {
   if (e.target.dataset && 'q' in e.target.dataset) { hwQ = e.target.value; return applyQ(); }
-  const t = e.target, form = t.form, back = { due: 'dueq', newCourse: 'course', type2: 'type', minutes: 'minq' }[t.name];
+  const t = e.target, form = t.form, back = { due: 'dueq', newCourse: 'course', type2: 'type', minutes: 'minq', mins2: 'mins', prep2: 'prep' }[t.name];
   if (form && back && t.value) form.querySelectorAll(`[name=${back}]`).forEach(r => { r.checked = false; });
   refreshClash();
 });
@@ -624,12 +665,14 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault(); // 输入法还在选字时按回车，不提交表单
 });
 // 过了半夜、有作业过了点、“还剩多久”该变了、从后台回来、别的标签页改了数据：都重画。离开五分钟以上再回来，回到“今天”的最上面
+let planMin = 0;
 function refresh() {
   if (document.visibilityState !== 'visible') { hiddenAt = hiddenAt || Date.now(); return; }
   const away = hiddenAt ? Date.now() - hiddenAt : 0; hiddenAt = 0;
   const changed = syncFromStorage();
   if (away > 5 * 60000 && !sheet) { tab = 'today'; render(); scrollTo(0, 0); }
-  else if (changed || C.tick(S, now()) !== lastTick) render();
+  else if (changed || C.tick(S, now()) !== lastTick) { render(); planAgain(); } // 今晚那张表开着的话也跟着重排
+  else if (sheet && sheet.name === 'tonight') { const m = Math.floor(now().getTime() / 60000); if (m !== planMin) { planMin = m; if (C.tonight(S, now()).late && !$('#sheet form :focus')) planAgain(); } } // 已经来不及的时候，“要做到几点”每分钟都在往后挪：表开着就每分钟重排一次（正在改钟点时不打断）
   if (away > 60 * 60000 && swReg) swReg.update().catch(() => { });
 }
 // 学校作业：助手每天把读到的写成 sync.json 放在旁边。页面打开、回到前台时拿来对一下，有新的就并进来
@@ -669,13 +712,13 @@ function pullSync(say, quiet) {
     syncFromStorage();
     const probe = C.applySync(revive(JSON.stringify(S)), d, now()); // 先在一份副本上试：不对的、旧的，就不去动真的记录
     if (!probe) { if (say) toast('读到的内容不对，没有用'); return; } if (probe.old) { if (say) toast('没有新的'); return; }
-    let r = null; if (!mutate(() => (r = C.applySync(S, d, now())), '') || !r) return;
+    let r = null; if (!mutate(() => (r = C.applySync(S, d, now())), '') || !r) return; planAgain();
     const bits = []; if (r.added) bits.push(`新作业 ${r.added} 份`); if (r.done) bits.push(`${r.done} 份已交`); if (r.courses) bits.push(`新课 ${r.courses} 门`); if (r.changed) bits.push(`${r.changed} 处有改动`); if (r.unsure) bits.push(`${r.unsure} 份学校说交了，迟没迟要你确认`);
     if ((bits.length && !quiet) || say || r.unsure) toast(bits.length ? '学校作业：' + bits.join('，') : '没有新的'); if (sheet && sheet.name === 'sync') redraw(); // 表单里写了一半的日期留着
   }, () => { syncBusy = false; if (say || stage === 'key') toast(stage === 'key' ? '解不开学校作业：这台设备上的密钥不对，或者文件坏了' : '现在读不了'); });
 }
 document.addEventListener('visibilitychange', () => { refresh(); if (document.visibilityState === 'visible') pullSync(false); }); setInterval(refresh, 30000);
-window.addEventListener('storage', e => { if (e.key === KEY && syncFromStorage()) render(); });
+window.addEventListener('storage', e => { if (e.key === KEY && syncFromStorage()) { render(); planAgain(); } });
 if (window.visualViewport) { // 键盘弹出来时，让表单待在看得见的那一块里
   const vv = window.visualViewport, fit = () => { const s = $('#sheet'); s.style.height = vv.height + 'px'; s.style.top = vv.offsetTop + 'px'; };
   vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
