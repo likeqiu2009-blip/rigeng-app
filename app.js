@@ -8,7 +8,7 @@ let S, lastRaw = null, tab = 'today', hwTab = 'todo', sheet = null, pendingFn = 
 const now = () => new Date(), today = () => C.ds(now());
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtD = s => { const d = C.pd(s); return `${d.getMonth() + 1}月${d.getDate()}日`; };
-const f1 = x => (Math.round(x * 10) / 10).toString(), f2 = x => x.toFixed(2);
+const f1 = x => (Math.round(x * 10) / 10).toString(), f2 = C.f2; // 两位小数：和“达到没达到”用同一种四舍五入
 const course = id => S.courses.find(c => c.id === id);
 
 // ---------- 存取：只有真的写进去了才算数 ----------
@@ -114,7 +114,7 @@ function hwRow(h, n) {
   return `<div class="row hw ${st}" data-k="${esc((h.title + ' ' + (c ? c.name : '')).toLowerCase())}"><button class="ck" data-a="done" data-id="${h.id}" aria-label="${ex ? '考完了' : '交了'}：${esc(h.title)}"></button><button class="rb" data-a="sheet" data-s="hw" data-id="${h.id}"><b>${ex ? '<i class="tag">考试</i>' : ''}${esc(h.title)}</b><span>${c ? esc(c.name) + ' · ' : ''}<em>${dueLabel(h, n)}</em>${h.mins && !ex ? ' · ' + C.durText(h.mins) : ''}</span></button></div>`;
 }
 // 进了复习期的考试：一个写着字的按钮，点了算今天复习过，再点取消。和“交了 / 考完了”的圆圈分开，不会点错
-function revBtn(h) { if (!C.inReview(h, today())) return ''; const on = h.rv === today(); return `<button class="btn sm ghost rv${on ? ' on' : ''}" data-a="rev" data-id="${h.id}" aria-pressed="${on}">${on ? '已复习 ✓' : '今天复习了'}</button>`; }
+function revBtn(h) { if (!C.inReview(h, today())) return ''; const on = C.reviewed(h, today()); return `<button class="btn sm ghost rv${on ? ' on' : ''}" data-a="rev" data-id="${h.id}" data-want="${on ? 0 : 1}" aria-pressed="${on}">${on ? '已复习 ✓' : '今天复习了'}</button>`; }
 function spark(vals, cls = '') {
   if (vals.length < 2) return '';
   const lo = Math.min(...vals), hi = Math.max(...vals), sp = hi - lo || 1, n = vals.length;
@@ -154,7 +154,7 @@ const DIR = { up: '↑', down: '↓', same: '持平' };
 function weekHtml(n) {
   const r = C.weekReview(S, n); if (!r || r.seen || !r.fresh) return '';
   const nx = []; if (r.due) nx.push(`要交 ${r.due} 份`); if (r.exams) nx.push(`考 ${r.exams} 场`);
-  return `<section class="card wk"><div class="ch"><h2>上周小结<small>${r.ver} · ${fmtD(r.start)}–${fmtD(r.end)}</small></h2><button class="link" data-a="tab" data-t="log">每周记录 ›</button></div>${r.lines.map(l => `<div class="mini wkr"><span>${l.name}</span><b>${esc(l.text)}</b><i${l.dir ? ` aria-label="和前一周比：${DIR[l.dir]}"` : ''}>${l.dir ? DIR[l.dir] : ''}</i></div>`).join('')}<p class="hint">${r.lines.some(l => l.dir) ? '箭头是和再前一周比。' : ''}这周：${nx.length ? nx.join('，') : '还没有记要交的'}。</p>${r.focus.tab ? `<button class="line wkf" data-a="tab" data-t="${r.focus.tab}"${r.focus.tab === 'hw' ? ' data-h="todo"' : ''}><span><small>这周先盯一件</small>${esc(r.focus.text)}</span><i>›</i></button>` : `<div class="line wkf"><span><small>这周先盯一件</small>${esc(r.focus.text)}</span></div>`}<div class="acts"><button class="btn sm ghost" data-a="weekok" data-w="${r.start}">知道了</button></div></section>`;
+  return `<section class="card wk"><div class="ch"><h2>上周小结<small>${r.ver} · ${fmtD(r.start)}–${fmtD(r.end)}</small></h2><button class="link" data-a="tab" data-t="log">每周记录 ›</button></div>${r.lines.map(l => `<div class="mini wkr"><span>${l.name}</span><b>${esc(l.text)}</b><i${l.dir ? ` aria-label="和前一周比：${DIR[l.dir]}"` : ''}>${l.dir ? DIR[l.dir] : ''}</i></div>`).join('')}<div class="mini wkr wkn"><span>这周</span><b>${nx.length ? nx.join('，') : '还没有记要交的'}</b></div>${r.focus.tab ? `<button class="line wkf" data-a="tab" data-t="${r.focus.tab}"${r.focus.tab === 'hw' ? ' data-h="todo"' : ''}><span><small>这周先盯一件</small>${esc(r.focus.text)}</span><i>›</i></button>` : `<div class="line wkf"><span><small>这周先盯一件</small>${esc(r.focus.text)}</span></div>`}<div class="acts"><button class="btn sm ghost" data-a="weekok" data-w="${r.start}">知道了</button>${r.lines.some(l => l.dir) ? '<span class="muted">↑ ↓ 是和再前一周比</span>' : ''}</div></section>`;
 }
 
 // ---------- 今天 ----------
@@ -167,7 +167,8 @@ function vToday() {
   if (v.goals.length) bits.push(`饮食 ${v.goals.filter(g => g.on).length}/${v.goals.length}`);
   let h = strip() + `<header class="top"><div><h1>${d.getMonth() + 1}月${d.getDate()}日 <small>${WD[C.dow(v.today)]}</small></h1><p class="lead">${bits.map(b => `<span>${b}</span>`).join('')}</p></div></header>` + notices();
   const noData = !S.courses.some(c => !c.ext || c.grade != null || c.items.length) && !S.homework.some(x => !x.ext) && !C.usesWorkout(S); // 学校自动读进来的课和作业不算“已经会用了”
-  h += gapHtml() + weekHtml(n);
+  const wkH = weekHtml(n), urgent = v.over.length > 0 || (v.next && C.dueTs(v.next) - n.getTime() <= 2 * 3600e3); // 有过期的、或两小时内要交：小结让到作业下面
+  h += gapHtml() + (urgent ? '' : wkH);
   if (!S.settings.hideStart && noData) h += `<section class="card start"><h2>开始用</h2><p>不用一次设完，用到哪个点哪个。</p>
     <button class="line" data-a="sheet" data-s="hw">记第一份作业<i>›</i></button><button class="line" data-a="sheet" data-s="course">加一门课，算 GPA<i>›</i></button><button class="line" data-a="sheet" data-s="plan">排每周哪天训练<i>›</i></button><button class="line" data-a="sheet" data-s="goals">改每天的饮食目标<i>›</i></button>
     <button class="link" data-a="hide-start">知道了，不再提示</button></section>`;
@@ -184,11 +185,11 @@ function vToday() {
   const hwNext = v.next && v.next.kind !== 'exam', farHw = !hwNext && !rest.length ? C.pending(S).find(x => x.kind !== 'exam' && C.dueTs(x) >= t0) : null;
   if (farHw) h += `<p class="hint far">三天内没有要交的。下一份：${esc(farHw.title)}（${dueLabel(farHw, n)}）</p>`;
   else if (!overShow.length && !rest.length) h += empty(hwNext ? '三天内就上面这一份。' : S.homework.length ? '没有要交的了。' : '还没记作业。老师一布置，点下面的 ＋ 记下来。');
-  h += `</section>`;
+  h += `</section>` + (urgent ? wkH : '');
   if (exs.length) h += `<section class="card"><div class="ch"><h2>考试</h2><button class="link" data-a="sheet" data-s="exam">＋ 记考试</button></div>${exs.slice(0, 3).map(x => { const c = course(x.h.courseId); return `<div class="row exam"><button class="rb" data-a="sheet" data-s="hw" data-id="${x.h.id}"><b>${esc(x.h.title)}</b><span>${c ? esc(c.name) + ' · ' : ''}${dueLabel(x.h, n)}${x.h.prep && !C.inReview(x.h, v.today) ? ` · 提前 ${x.h.prep} 天复习` : x.h.rvs.length ? ` · 复习过 ${x.h.rvs.length} 天` : ''}</span></button>${revBtn(x.h)}<span class="cd">${x.days <= 0 ? '今天' : x.days === 1 ? '明天' : `<b>${x.days}</b> 天`}</span></div>`; }).join('')}${exs.length > 3 ? `<button class="line" data-a="tab" data-t="hw" data-h="todo">还有 ${exs.length - 3} 场<i>›</i></button>` : ''}</section>`;
   // 两小块：GPA、这一周练了哪几天
   const best = C.bestStep(S), dots = C.weekDots(S, v.today), gl = gpaTrend(), gp = C.gpaPlan(S), gs = gp && !gp.reached && gp.can && gp.steps.length ? gp.steps[0] : null;
-  h += `<div class="tiles"><button class="tile" data-a="tab" data-t="gpa"><span class="lab"><span>GPA</span><span>各科 ›</span></span>${spark(gl)}${v.gpa == null ? '<span class="say">还没有成绩</span>' : `<span class="dmw">${dm(f2(v.gpa))}</span>`}<span class="sub">${v.gpa == null ? '点进去给课填上分数' : gs ? `到 ${f2(gp.target)}：${esc(gs.course.name)} 再 ${C.showNeed(gs.need)} 分${gp.steps.length > 1 ? ` 等 ${gp.steps.length} 门` : ''}` : gp && gp.reached ? `目标 ${f2(gp.target)} 达到了` : best ? `${esc(best.course.name)} 再 ${C.showNeed(best.need)} 分到 ${esc(best.letter)}` : '每门都在最高档'}</span></button>
+  h += `<div class="tiles"><button class="tile" data-a="tab" data-t="gpa"><span class="lab"><span>GPA</span><span>各科 ›</span></span>${spark(gl)}${v.gpa == null ? '<span class="say">还没有成绩</span>' : `<span class="dmw">${dm(f2(v.gpa))}</span>`}<span class="sub">${v.gpa == null ? '点进去给课填上分数' : gs ? gp.steps.length > 1 ? `到 ${f2(gp.target)} 还要涨 ${gp.steps.length} 门` : `到 ${f2(gp.target)}：${esc(gs.course.name)} +${C.showNeed(gs.need)} 分` : gp && gp.reached ? `目标 ${f2(gp.target)} 达到了` : best ? `${esc(best.course.name)} 再 ${C.showNeed(best.need)} 分到 ${esc(best.letter)}` : '每门都在最高档'}</span></button>
     <button class="tile" data-a="tab" data-t="body"><span class="lab"><span>训练</span><span>${w.workouts}${w.target ? '/' + w.target : ' 次'} ›</span></span><span class="dots">${dots.map((x, i) => `<span class="dot${x.done ? ' on' : ''}${x.today ? ' today' : ''}${x.plan && !x.done && x.past ? ' miss' : ''}"><i></i><span>${WD[i].slice(1)}</span></span>`).join('')}</span><span class="say">${v.workouts.length ? '今天练完了' : v.plan === '训练' ? '今天有训练' : v.plan ? `今天练${esc(v.plan)}` : '今天休息'}</span><span class="sub">饮食达标 ${w.dietFull} 天</span></button></div>`;
   // 健身
   h += `<section class="card"><div class="ch"><h2>健身</h2><button class="link" data-a="tab" data-t="body">本周 ${w.workouts}${w.target ? '/' + w.target : ' 次'} ›</button></div>`;
@@ -254,11 +255,11 @@ function vGpa() {
   let h = strip() + `<header class="top"><div><h1>GPA</h1><p class="lead">${scaleName(T)}${T.weighted ? ' · 加权' : ''}</p></div><div class="topr"><button class="btn ghost" data-a="sheet" data-s="gpaset">怎么算</button><button class="btn" data-a="sheet" data-s="course">＋ 课</button></div></header>` + notices();
   if (!S.courses.length) return h + `<section class="card">${empty('加上你的课和现在的分数，就能看到 GPA，还能看到哪门课离升档最近。', '<button class="btn" data-a="sheet" data-s="course">＋ 加第一门课</button>')}</section>`;
   const sub = []; // 还没有任何分数时，下面这些都不算
-  if (g != null) { if (T.weighted) sub.push(`不加权 ${f2(alt)}`); else if (lv) sub.push(`加权 ${f2(alt)}`); if (T.target != null) sub.push(`目标 ${f2(T.target)}，${g >= T.target - 0.004 ? '达到了' : '还差 ' + f2(T.target - g)}`); }
+  if (g != null) { if (T.weighted) sub.push(`不加权 ${f2(alt)}`); else if (lv) sub.push(`加权 ${f2(alt)}`); if (T.target != null) sub.push(`目标 ${f2(T.target)}，${gp.reached ? '达到了' : '还差 ' + f2(Math.max(T.target - g, 0.01))}`); }
   h += `<section class="card big"><div class="num dmw">${dm(g == null ? '—' : f2(g), 'xl')}</div><div class="sub">${g == null ? '给课填上分数就能算' : sub.join(' · ')}</div>${spark(log, 'tall')}${log.length > 1 ? `<p class="hint">GPA 走势 · 最近 ${log.length} 次变化</p>` : ''}${T.target == null && g != null ? '<button class="link" data-a="sheet" data-s="gpaset">定个目标，算算要涨哪几门 ›</button>' : ''}</section>`;
   // 定了目标还没到：列出要涨哪几门、各涨到哪条线。这时不再单独说“离升档最近”，免得两处说法打架
-  if (road && gp.can) h += `<section class="card road"><div class="ch"><h2>到 ${f2(gp.target)} 要涨的</h2><button class="link" data-a="sheet" data-s="gpaset">改目标 ›</button></div>${gp.steps.map(x => { const todo = todoOf(x.course.id).length; return `<div class="row"><button class="rb" data-a="sheet" data-s="course" data-id="${x.course.id}"><b>${esc(x.course.name)}</b><span>${C.showPct(x.pct)} → ${x.min}（${esc(x.from)} → ${esc(x.letter)}）${todo ? ` · ${todo} 项没完成` : ''}</span></button><span class="grade"><b>+${C.showNeed(x.need)}</b><i>分</i></span></div>`; }).join('')}<p class="hint">${gp.steps.length > 1 ? `这 ${gp.steps.length} 门都涨到` : '这一门涨到'}，GPA 是 ${f2(gp.g1)}。${gp.steps.length > 1 ? `一共涨 ${gp.cost} 分，` : ''}${gp.exact ? '这是要涨的分最少的走法' : '课太多，这是估的一种走法，不一定最省'}。${gp.skipped ? `还没分数的 ${gp.skipped} 门没算进去。` : ''}</p></section>`;
-  else if (road) h += `<section class="card road"><div class="ch"><h2>到 ${f2(gp.target)} 够不着</h2><button class="link" data-a="sheet" data-s="gpaset">改目标 ›</button></div><p class="hint">现在有分数的课全到最高档，GPA 也只有 ${f2(gp.max)}。${gp.skipped ? `还没分数的 ${gp.skipped} 门没算进去，填上以后再看。` : T.weighted ? '' : lv ? '你有荣誉或 AP 课：如果学校算加权，在“怎么算”里打开。' : ''}</p></section>`;
+  if (road && gp.can) h += `<section class="card road"><div class="ch"><h2>到 ${f2(gp.target)} 要涨的</h2><button class="link" data-a="sheet" data-s="gpaset">改目标 ›</button></div>${gp.steps.map(x => { const todo = todoOf(x.course.id).length; return `<div class="row"><button class="rb" data-a="sheet" data-s="course" data-id="${x.course.id}"><b>${esc(x.course.name)}</b><span>${C.showPct(x.pct)} → ${x.min}（${esc(x.from)} → ${esc(x.letter)}）${todo ? ` · ${todo} 项没完成` : ''}</span></button><span class="grade"><b>+${C.showNeed(x.need)}</b><i>分</i></span></div>`; }).join('')}<p class="hint">${gp.steps.length > 1 ? `这 ${gp.steps.length} 门总评合计涨 ${gp.cost} 分` : '这一门涨到'}，GPA 预计到 ${f2(gp.g1)}。${gp.exact ? '这是合计涨分最少的走法' : '课太多，这是估的一种走法，不一定最省'}，没考虑哪门更难涨。${gp.skipped ? `还没分数的 ${gp.skipped} 门没算进去。` : ''}</p></section>`;
+  else if (road) h += `<section class="card road"><div class="ch"><h2>到 ${f2(gp.target)} 够不着</h2><button class="link" data-a="sheet" data-s="gpaset">改目标 ›</button></div><p class="hint">按现在的课和算法，GPA 最高能到 ${f2(gp.max)}。${gp.skipped ? `还没分数的 ${gp.skipped} 门没算进去，填上以后再看。` : T.weighted ? '' : lv ? '你有荣誉或 AP 课：如果学校算加权，在“怎么算”里打开。' : ''}</p></section>`;
   if (best && !road) { const todo = todoOf(best.course.id); h += `<button class="card tip" data-a="sheet" data-s="course" data-id="${best.course.id}"><b>离升档最近：${esc(best.course.name)}</b><span>再涨 ${C.showNeed(best.need)} 分到 ${esc(best.letter)}，GPA ${C.showGain(best.gain)}</span>${todo.length ? `<span>这门还有 ${todo.length} 项没完成：${esc(todo.slice(0, 2).map(x => x.title).join('、'))}${todo.length > 2 ? ' 等' : ''}</span>` : ''}</button>`; }
   h += `<section class="card"><div class="ch"><h2>各科</h2><span class="muted">曲线是这门课分数的变化</span></div>` + S.courses.map(c => {
     const pct = C.coursePct(c), b = pct == null ? null : C.band(S, pct), ns = C.nextStep(S, c), todo = todoOf(c.id).length;
@@ -538,7 +539,8 @@ const A = {
   ack(d) { mutate(() => C.ackHw(S, d.id), '好，这份不再提醒'); },
   unsubmit(d) { mutate(() => C.reopenHw(S, d.id), '改回没交了'); },
   sure(d) { mutate(() => C.confirmHw(S, d.id, d.l === '1'), d.l === '1' ? '记成迟交' : '记成按时交'); },
-  rev(d) { if (syncFromStorage()) render(); /* 先拿最新的再看：别的页面刚记的复习，不能因为这边还没收到就给取消了 */ const h = S.homework.find(x => x.id === d.id); if (h && d.set && h.rv === today()) return planAgain(); /* 今晚那张表里的圆圈只管“记上”：别的页面刚记过了，这里不会又给取消掉 */ if (h && mutate(() => C.markReview(S, d.id, today()), h.rv === today() ? `${h.title}：改回今天没复习` : `${h.title}：今天复习过了 ✓`)) planAgain(); },
+  // 按钮上写着想“记上”还是“取消”（want）。点之前先拿最新的：别的页面已经做过同一件事，这边就只重画，不会把人家刚记的又翻回去
+  rev(d) { if (syncFromStorage()) render(); const h = S.homework.find(x => x.id === d.id), want = !!d.set || d.want === '1', on = h && C.reviewed(h, today()); if (h && (d.set || d.want != null) && on === want) { render(); return planAgain(); } if (h && mutate(() => C.markReview(S, d.id, today()), on ? `${h.title}：改回今天没复习` : `${h.title}：今天复习过了 ✓`)) planAgain(); },
   ics() {
     const r = C.toIcs(S, now()); if (!r.n) return toast('没有要加的');
     try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.text], { type: 'text/calendar;charset=utf-8' })); a.download = `日更作业-${today()}.ics`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); closeSheet(); toast(`日历文件好了（${r.n} 项）。用日历打开，确认加进去了`); } catch (e) { toast('这个浏览器存不了文件'); }
