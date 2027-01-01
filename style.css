@@ -311,3 +311,13 @@ noscript { display: block; padding: 40px 20px; text-align: center; }
 /* 表单底下那条保存栏：把它下面那一小段也盖住，滚动时不露出后面的字 */
 .pb form > .acts::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: calc(var(--sab) + 20px); background: var(--s2); }
 .acts.sub { position: relative; z-index: 1; background: var(--s2); }
+
+/* 第 14 版：上周小结、到目标 GPA 的路 */
+.mini.wkr span { flex: none; width: 44px; color: var(--mut); }
+.mini.wkr b { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.mini.wkr i { min-width: 28px; text-align: right; }
+.line.wkf { text-align: left; }
+.line.wkf span { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.line.wkf small { display: block; font-weight: 400; font-size: 12px; color: var(--mut); }
+.card.wk .acts { margin-top: 4px; }
+.card.road .grade b { font-variant-numeric: tabular-nums; }
