@@ -347,3 +347,13 @@ details.more { margin: 18px 4px 0; border-top: 1px solid var(--line); }
 details.more summary { padding: 12px 0; }
 details.more .hint { margin: 0 0 10px; text-align: left; padding: 0; }
 .pb details.more { margin: 18px 0 0; }
+
+/* GPA 变化曲线：每变一次多一个点。空心点连线，最新的一个是实心 */
+.gchart { display: block; width: 100%; height: auto; margin-top: 16px; overflow: visible; }
+.gchart line { stroke: var(--line); stroke-width: 1; }
+.gchart polyline { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.gchart circle { fill: var(--s1); stroke: var(--ink); stroke-width: 1.5; }
+.gchart circle.last { fill: var(--ink); }
+.gchart text { font-size: 11px; fill: var(--faint); font-variant-numeric: tabular-nums; }
+.gchart text.v { fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: var(--s1); stroke-width: 3px; stroke-linejoin: round; } /* 数字垫一圈底色：线从旁边过也看得清 */
+.f.lang { margin-bottom: 14px; }
