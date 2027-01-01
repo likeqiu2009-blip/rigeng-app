@@ -30,6 +30,7 @@
   // 学校那边写错、已经知道正确写法的课名。读学校文件时照这张表改：文件里还是旧写法也改，记录里还是旧写法也改，别的课名一概不动
   const NAME_FIX = { 'AC Microeconomics': 'AP Microeconomics' }, fixName = n => has(NAME_FIX, n) ? NAME_FIX[n] : n;
   // 钟点：中文 15:00，英文 3:00 PM
+  const art = l => /^[aefhilmnorsx8]/i.test(String(l)) ? 'an' : 'a'; /* an A、a B、an F */
   const tm = t => { if (LANG !== 'en' || typeof t !== 'string' || !/^\d\d:\d\d$/.test(t)) return t; const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
 
   // ---------- 默认数据 ----------
@@ -77,7 +78,7 @@
     const rows = String(text || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => l.split(/[\s,，、]+/));
     if (rows.length < 2) return tx('至少写两行', 'Enter at least two lines');
     const bad = rows.findIndex(r => r.length !== 3 || num(r[0], 0, 100) == null || num(r[2], 0, MAX.pts) == null);
-    if (bad >= 0) return tx(`第 ${bad + 1} 行不对。每行三样：最低分（0–100） 等级 绩点（0–${MAX.pts}）`, `Line ${bad + 1} doesn’t look right. Each line needs three things: minimum score (0–100), letter, grade points (0–${MAX.pts})`);
+    if (bad >= 0) return tx(`第 ${bad + 1} 行不对。每行三样：最低分（0–100） 等级 绩点（0–${MAX.pts}）`, `Line ${bad + 1} doesn’t look right. Each line needs a minimum score (0–100), a letter grade, and grade points (0–${MAX.pts})`);
     const all = rows.map(r => num(r[0], 0, 100)), dup = all.findIndex((m, i) => all.indexOf(m) !== i), mins = [...new Set(all)];
     if (dup >= 0) return tx(`第 ${dup + 1} 行的最低分和前面重复了`, `Line ${dup + 1} repeats a minimum score from an earlier line`);
     const nm = rows.map(r => str(r[1], 4).toUpperCase()), dn = nm.findIndex((m, i) => nm.indexOf(m) !== i); if (dn >= 0) return tx(`第 ${dn + 1} 行的等级名和前面重复了`, `Line ${dn + 1} repeats a letter from an earlier line`);
@@ -318,7 +319,7 @@
     const tally = (dates, key, one, many) => { dates.sort(); TH.forEach(n => { if (dates[n - 1]) out.push({ date: dates[n - 1], key: key + n, text: n === 1 ? one : many(n) }); }); };
     tally(st.homework.filter(h => h.kind !== 'exam' && h.done && !h.late && !h.q).map(h => h.doneDay), 'ot', tx('第一次按时交作业', 'First assignment turned in on time'), n => tx(`累计按时交 ${n} 份作业`, `${n} assignments turned in on time`));
     tally(st.workouts.map(w => w.date), 'wo', tx('第一次训练', 'First workout'), n => tx(`累计训练 ${n} 次`, `${n} workouts logged`));
-    tally(Object.keys(st.diet).filter(d => st.diet[d].full), 'df', tx('第一天饮食全达标', 'First day hitting every food goal'), n => tx(`饮食全达标累计 ${n} 天`, `${n} days hitting every food goal`));
+    tally(Object.keys(st.diet).filter(d => st.diet[d].full), 'df', tx('第一天饮食全达标', 'First day meeting every food goal'), n => tx(`饮食全达标累计 ${n} 天`, `${n} days meeting every food goal`));
     let run = 0, prev = null; const hit = new Set();
     [...activeDays(st)].filter(d => d <= today).sort().forEach(d => { run = prev && diffDays(d, prev) === 1 ? run + 1 : 1; prev = d; [3, 7, 14, 30, 60, 100, 200, 365].forEach(n => { if (run === n && !hit.has(n)) { hit.add(n); out.push({ date: d, key: 'st' + n, text: tx(`连续记录 ${n} 天`, `${n}-day streak`) }); } }); });
     // GPA 新高只在“拿同一批课、同一种算法算”的时候才算。课或算法变了（r），从那里重新起算
@@ -376,7 +377,7 @@
       if (s.w1 != null && s.w0 != null && s.w1 !== s.w0) add('note', tx(`体重 ${s.w0} → ${s.w1} kg`, `Weight ${s.w0} → ${s.w1} kg`)); else if (s.w1 != null && s.w0 == null) add('note', tx(`体重 ${s.w1} kg`, `Weight ${s.w1} kg`));
       if (s.lateList.length) add('fix', tx(`迟交 ${s.lateList.length} 份：${names(s.lateList)}`, `${s.lateList.length} late: ${names(s.lateList)}`));
       if (s.owed.length) add('fix', tx(`还没交 ${s.owed.length} 份：${names(s.owed)}`, `${s.owed.length} still missing: ${names(s.owed)}`));
-      if (!s.cur && s.target > 0 && !s.fresh && s.workouts < s.target) add('fix', tx(`比目标少练 ${s.target - s.workouts} 次`, `${P(s.target - s.workouts, 'workout')} short of goal`));
+      if (!s.cur && s.target > 0 && !s.fresh && s.workouts < s.target) add('fix', tx(`比目标少练 ${s.target - s.workouts} 次`, `${P(s.target - s.workouts, 'workout')} short of your goal`));
       const good = L.some(l => l.kind !== 'fix' && l.kind !== 'note'), bad = L.some(l => l.kind === 'fix');
       // 这一版的标题：挑这周最值得说的一件事。“连续几周全按时”要求一周接一周都有作业、都按时，中间空一周就重新数
       const weekOk = !s.cur && closed > 0 && s.onTime === closed; if (!s.cur) allOk = weekOk ? allOk + 1 : 0;
@@ -562,10 +563,10 @@
     if (overdue.length) focus = { text: tx(`先把过期的 ${overdue.length} 份补上`, overdue.length === 1 ? 'Catch up on the overdue assignment first' : `Catch up on the ${overdue.length} overdue assignments first`), tab: 'hw' };
     else if (a.lateList.length) focus = { text: tx(`上周迟交 ${a.lateList.length} 份。这周每份早一天动手`, `${P(a.lateList.length, 'assignment')} ${a.lateList.length === 1 ? 'was' : 'were'} late last week. Try starting a day earlier this week`), tab: 'hw' };
     else if (a.target > 0 && !a.fresh && a.workouts < a.target && nowT > 0) focus = { text: tx(`上周少练 ${a.target - a.workouts} 次。这周练满 ${nowT} 次`, `${P(a.target - a.workouts, 'workout')} short last week. Aim for ${P(nowT, 'workout')} this week`), tab: 'body' }; // 这周已经不设训练目标了，就不拿旧次数来催
-    else if (canRev) focus = { text: tx(`这周考 ${ex} 场。到了复习那几天，每天点一次“今天复习了”`, `${P(ex, 'exam')} this week. Tap “Mark as studied” after each study session`), tab: 'hw' };
+    else if (canRev) focus = { text: tx(`这周考 ${ex} 场。到了复习那几天，每天点一次“今天复习了”`, `${P(ex, 'exam')} this week. On study days, tap “Mark as studied” once a day`), tab: 'hw' };
     else if (ex) focus = { text: tx((e0.due === today ? '今天' : WDN[dow(e0.due)]) + '有考试 · ', `Exam ${e0.due === today ? 'today' : 'on ' + WDN[dow(e0.due)]} · `) + (e0.title.length > 18 ? e0.title.slice(0, 18) + '…' : e0.title) + (ex > 1 ? tx(`，这周一共 ${ex} 场`, `, ${ex} this week`) : ''), tab: 'hw' }; // 今天就考、或者设了不用提醒复习：没有“今天复习了”可点，只说哪天考
-    else if (plan && !plan.reached && plan.can) focus = { text: plan.steps[0].only ? tx(`${plan.steps[0].course.name} 从 ${plan.steps[0].from} 升到 ${plan.steps[0].letter}`, `${plan.steps[0].course.name}: ${plan.steps[0].from} → ${plan.steps[0].letter}`) : tx(`${plan.steps[0].course.name} 再涨 ${showNeed(plan.steps[0].need)} 分到 ${plan.steps[0].letter}`, `${plan.steps[0].course.name}: ${showNeed(plan.steps[0].need)} more ${showNeed(plan.steps[0].need) === '1' ? 'point' : 'points'} to reach ${plan.steps[0].letter}`), tab: 'gpa' };
-    else focus = { text: tx('上周没有要补的，照这样来', 'You’re on track. Keep it up!'), tab: '' };
+    else if (plan && !plan.reached && plan.can) focus = { text: plan.steps[0].only ? tx(`${plan.steps[0].course.name} 从 ${plan.steps[0].from} 升到 ${plan.steps[0].letter}`, `${plan.steps[0].course.name}: ${plan.steps[0].from} → ${plan.steps[0].letter}`) : tx(`${plan.steps[0].course.name} 再涨 ${showNeed(plan.steps[0].need)} 分到 ${plan.steps[0].letter}`, `${plan.steps[0].course.name}: ${showNeed(plan.steps[0].need)} more ${showNeed(plan.steps[0].need) === '1' ? 'point' : 'points'} for ${art(plan.steps[0].letter)} ${plan.steps[0].letter}`), tab: 'gpa' };
+    else focus = { text: tx('上周没有要补的，照这样来', 'You’re on track.'), tab: '' };
     return { start: w, end, ver: `v1.${diffDays(w, firstWeek(st, today)) / 7 + 1}`, lines: L, due, exams: ex, focus, seen: st.settings.weekSeen === w, fresh: diffDays(today, w1) <= 2, a, b };
   }
   function setWeekSeen(st, w) { if (!isDate(w)) return null; st.settings.weekSeen = w; return true; }
@@ -656,5 +657,5 @@
   }
   // 这个地址是不是“自己电脑上 / 家里 Wi-Fi 里”：是的话读没加密的 sync.json；不是（放在网上的）只读加密的
   const isLocalHost = h => /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(String(h));
-  return { PARTW, TYPEW, fixName, tx, P, tr, untr, tm, setLang, lang, levelName, guessLevel, letterMiss, pctOf, onlyLetter, cleanLetter, f2, gpaHit, reviewed, gpaPlan, weekReview, setWeekSeen, inReview, when, tonight, setEndAt, markReview, exams, durText, clock, toIcs, GUESS, setLift, lastLift, upNeed, ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
+  return { PARTW, TYPEW, fixName, tx, P, tr, untr, tm, art, setLang, lang, levelName, guessLevel, letterMiss, pctOf, onlyLetter, cleanLetter, f2, gpaHit, reviewed, gpaPlan, weekReview, setWeekSeen, inReview, when, tonight, setEndAt, markReview, exams, durText, clock, toIcs, GUESS, setLift, lastLift, upNeed, ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
 });
