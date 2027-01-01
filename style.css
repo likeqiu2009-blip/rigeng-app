@@ -337,3 +337,13 @@ noscript { display: block; padding: 40px 20px; text-align: center; }
 .pday .chipsrow .add.on { color: var(--on); border-style: solid; }
 .pday .f { margin-bottom: 12px; }
 .pday:last-of-type { border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+
+/* 第 16 版：加权、不加权两个数并排；说明收在最底下 */
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.duo .k { display: block; font-size: 13px; color: var(--mut); margin-bottom: 6px; }
+.duo .alt .num { color: var(--mut); }
+.duo .dm.xl { height: 40px; }
+details.more { margin: 18px 4px 0; border-top: 1px solid var(--line); }
+details.more summary { padding: 12px 0; }
+details.more .hint { margin: 0 0 10px; text-align: left; padding: 0; }
+.pb details.more { margin: 18px 0 0; }

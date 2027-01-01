@@ -22,7 +22,10 @@
     simple: [[90, 'A', 4], [80, 'B', 3], [70, 'C', 2], [60, 'D', 1], [0, 'F', 0]],
   };
   const LEVELS = { n: ['普通', 0], h: ['荣誉', 0.5], a: ['AP / IB', 1] };
+  const SYNC_RV = 2; // 读学校文件的本事升级一次就加 1（2：认等级和课的类型）。旧程序已经读过的同一份文件，新程序会再读一遍，把新认得的补上
   const isLevel = k => typeof k === 'string' && has(LEVELS, k);
+  // 从课名猜类型：AP / IB 开头的算 AP/IB，带 Honors 的算荣誉。猜不出就是普通
+  const guessLevel = name => /^\s*(AP|IB)(?![a-z])/i.test(name) ? 'a' : /\bhonors\b|荣誉/i.test(name) ? 'h' : 'n';
   // 上限：加的时候和读的时候用同一套，免得“存进去了、读出来少了”
   const MAX = { rvs: 40, liftsDay: 40, shelf: 1000, moves: 12, hist: 400, courses: 60, items: 400, homework: 5000, workouts: 5000, wins: 2000, foods: 40, days: 3000, bands: 20, pts: 10, gpa: 12 };
   // goalOn：用户自己定过“每周练几次”。只是记训练，不算定了目标
@@ -33,8 +36,8 @@
   // moves：哪天做完了哪些动作。sync：上一次从学校系统读进来是什么时候
   const blank = now => ({
     v: 1, created: ds(now),
-    settings: { scale: 'std', bands: null, weighted: false, target: null, plan: ['', '', '', '', '', '', ''], workoutGoal: 3, goalOn: false, goals: DEFAULT_GOALS.slice(), lastBackup: null, hideStart: false, since: ds(now), endAt: '22:30', weekSeen: '', routine: [[], [], [], [], [], [], []], menu: { 早餐: [], 午餐: [], 晚餐: [], 加餐: [] } },
-    courses: [], homework: [], workouts: [], weights: [], diet: {}, gpaLog: [], gpaSig: '', targets: [], wins: [], moves: {}, sync: { at: '', n: 0, since: '' }, shelf: [], lifts: {},
+    settings: { scale: 'std', bands: null, weighted: false, lvAuto: false, target: null, plan: ['', '', '', '', '', '', ''], workoutGoal: 3, goalOn: false, goals: DEFAULT_GOALS.slice(), lastBackup: null, hideStart: false, since: ds(now), endAt: '22:30', weekSeen: '', routine: [[], [], [], [], [], [], []], menu: { 早餐: [], 午餐: [], 晚餐: [], 加餐: [] } },
+    courses: [], homework: [], workouts: [], weights: [], diet: {}, gpaLog: [], gpaSig: '', targets: [], wins: [], moves: {}, sync: { at: '', n: 0, since: '', rv: SYNC_RV }, shelf: [], lifts: {},
   });
 
   // ---------- 清洗：导入的备份、读出来的旧数据都过一遍。不合格的整条丢掉，不替它编 ----------
@@ -86,7 +89,7 @@
     const S = st.settings;
     S.scale = ['std', 'simple', 'custom'].includes(s.scale) ? s.scale : 'std';
     S.bands = cleanBands(s.bands); if (S.scale === 'custom' && !S.bands) S.scale = 'std';
-    S.weighted = s.weighted === true; S.target = num(s.target, 0, MAX.gpa); S.weekSeen = isDate(s.weekSeen) ? s.weekSeen : '';
+    S.weighted = s.weighted === true; S.lvAuto = s.lvAuto === true; S.target = num(s.target, 0, MAX.gpa); S.weekSeen = isDate(s.weekSeen) ? s.weekSeen : '';
     S.plan = st.settings.plan.map((_, i) => str(arr(s.plan)[i], 12));
     S.workoutGoal = Math.round(num(s.workoutGoal, 1, 14, 3)); S.goalOn = s.goalOn === true;
     if (Array.isArray(s.goals)) S.goals = [...new Set(s.goals.map(g => str(g, 16)).filter(Boolean))].slice(0, 8);
@@ -134,7 +137,7 @@
     // lifts：哪天、哪个动作，实际做了多少（自己写的一小段字，比如“60kg 8 8 6”）
     if (has(r, 'lifts') && !isObj(r.lifts)) rep.lost++; const lf = obj(r.lifts), lk = Object.keys(lf), ld = lk.filter(k => isDate(k) && isObj(lf[k])).sort().slice(-MAX.hist); rep.lost += lk.length - ld.length; st.lifts = {}; ld.forEach(d => { const o = {}, ks = Object.keys(lf[d]); ks.slice(0, MAX.liftsDay).forEach(k => { const n = str(k, 20), v = str(lf[d][k], 20); if (n && n === k && v) o[n] = v; }); rep.lost += ks.length - Object.keys(o).length; if (Object.keys(o).length) st.lifts[d] = o; else rep.lost++; });
     const mv = obj(r.moves), mk = Object.keys(mv), md = mk.filter(isDate).sort().slice(-MAX.hist); rep.lost += mk.length - md.length; md.forEach(d => { const raw = arr(mv[d]), l = [...new Set(raw.map(x => str(x, 20)).filter(Boolean))].slice(0, MAX.moves); rep.lost += l.length ? raw.length - l.length : Math.max(1, raw.length); if (l.length) st.moves[d] = l; });
-    st.sync = { at: str(obj(r.sync).at, 30), n: Math.round(num(obj(r.sync).n, 0, 1e6, 0)), since: isDate(obj(r.sync).since) ? obj(r.sync).since : '' };
+    st.sync = { at: str(obj(r.sync).at, 30), n: Math.round(num(obj(r.sync).n, 0, 1e6, 0)), since: isDate(obj(r.sync).since) ? obj(r.sync).since : '', rv: Math.round(num(obj(r.sync).rv, 1, 99, 1)) };
     const n0 = countAll(st); trim(st); rep.lost += n0 - countAll(st); // 超过上限被清掉的也算进去
     return st;
   }
@@ -426,18 +429,26 @@
   function applySync(st, data, now) {
     const d = obj(data), t = syncTime(d.at); if (d.v !== 1 || t == null || t > now.getTime() + 864e5 || !Array.isArray(d.work) || !Array.isArray(d.courses)) return null;
     const r = { added: 0, done: 0, changed: 0, courses: 0, unsure: 0, gap: 0, old: false }, byExt = new Map(), last = syncTime(st.sync.at);
-    // 比上次旧的一律不用。和上次是同一份：只有把“从哪天起算”往前改了，才重新收一遍
-    if (last != null && (t < last || (t === last && !(st.sync.since && st.settings.since < st.sync.since)))) { r.old = true; return r; }
+    // 比上次旧的一律不用。和上次是同一份（sameT）只做两种“补”，别的一概不碰，免得把你后来改的、删的又弄回去：
+    //   redo：旧程序读过、新程序来补课的新字段（等级、类型），只补还在的课；back：把“从哪天起算”往前改了，只补新进范围的作业
+    const sameT = last != null && t === last, back = sameT && !!st.sync.since && st.settings.since < st.sync.since, redo = sameT && (st.sync.rv || 1) < SYNC_RV;
+    if (last != null && (t < last || (sameT && !back && !redo))) { r.old = true; return r; }
     for (const c of d.courses.filter(isObj)) {
       const ext = str(c.ext, 60), name = str(c.name, 40); if (!ext || !name) continue;
       let x = st.courses.find(y => y.ext === ext);
+      if (!x && sameT) continue; /* 同一份文件：你删掉的课不再加回来，也不重新去认同名的课 */
       if (!x) { const same = st.courses.filter(y => !y.ext && y.name.toLowerCase() === name.toLowerCase()); if (same.length === 1) { x = same[0]; x.ext = ext; r.changed++; } }
-      if (!x) { x = addCourse(st, { name, ext }); if (!x) continue; r.courses++; }
+      const lv = isLevel(c.level) ? c.level : guessLevel(name);
+      if (!x) { x = addCourse(st, { name, ext, level: lv }); if (!x) continue; r.courses++; }
+      else if (!st.settings.lvAuto && x.level === 'n' && lv !== 'n') { x.level = lv; r.changed++; r.lv = (r.lv || 0) + 1; } /* 只补这一回：以后你自己改的类型不会被读进来的盖掉 */
       byExt.set(ext, x); const g = num(c.grade, 0, 150); if (g != null && x.sg !== g) { x.sg = g; r.changed++; }
       const L = cleanLetter(c.letter); if (L && x.sl !== L) { x.sl = L; r.changed++; } // 这次没带等级（比如只读了 Classroom）：上次读到的留着
     }
+    if (!st.settings.lvAuto) { st.settings.lvAuto = true; if (!st.settings.weighted && st.settings.target == null && [...byExt.values()].some(x => x.level !== 'n')) { st.settings.weighted = true; r.wOn = true; } } // 有 AP / IB / 荣誉课：主数先按加权（两个数页面上都有）。已经定了目标的不动，免得目标对不上
+    if (sameT && !back) { st.sync.rv = SYNC_RV; return r; }
     for (const w of d.work.filter(isObj)) {
       const ext = str(w.ext, 60), title = str(w.title, 60), due = w.due; if (!ext || !title || !isDate(due) || due < st.settings.since) continue;
+      if (back && (due >= st.sync.since || st.homework.some(y => y.ext === ext))) continue; /* 往前改起算日：只收新进范围、这里还没有的；已经在的不动 */
       const c = byExt.get(str(w.course, 60)), time = isTime(w.time) ? w.time : '', si = st.shelf.findIndex(y => y.ext === ext); if (si >= 0) st.homework.push(st.shelf.splice(si, 1)[0]); // 放在一边的那份现在在范围里了：拿回来，写过的备注都在
       let h = st.homework.find(y => y.ext === ext);
       const open = w.state === 'assigned' || w.state === 'missing', known = typeof w.late === 'boolean'; // 只认明确写着的状态；缺了、不认识的，一律不动“交没交”
@@ -450,7 +461,7 @@
       if (w.state === 'done' && h.gap) { h.gap = false; r.changed++; } // 学校那边也显示交了：不用再提醒
       else if (open && h.done && !h.sy && h.kind !== 'exam' && !h.gap && !h.ack && t > (h.at || h.done)) { h.gap = true; r.gap++; } // 自己点了交了，之后读到学校还明确显示没交：不改你的记录，但要提醒（可能传了文件没点提交）
     }
-    st.sync = { at: d.at, n: st.homework.filter(h => h.ext).length, since: st.settings.since }; return r;
+    st.sync = { at: d.at, n: st.homework.filter(h => h.ext).length, since: st.settings.since, rv: SYNC_RV }; return r;
   }
   // 改“从哪天起算”：学校读进来、还没交、又早于这一天的，先放到一边（shelf），不进清单和统计——不删，写过的备注都在；日期改回去就回来。交了的、自己手记的不动
   function setSince(st, day) {
@@ -627,5 +638,5 @@
   }
   // 这个地址是不是“自己电脑上 / 家里 Wi-Fi 里”：是的话读没加密的 sync.json；不是（放在网上的）只读加密的
   const isLocalHost = h => /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(String(h));
-  return { letterMiss, pctOf, onlyLetter, cleanLetter, f2, gpaHit, reviewed, gpaPlan, weekReview, setWeekSeen, inReview, when, tonight, setEndAt, markReview, exams, durText, clock, toIcs, GUESS, setLift, lastLift, upNeed, ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
+  return { guessLevel, letterMiss, pctOf, onlyLetter, cleanLetter, f2, gpaHit, reviewed, gpaPlan, weekReview, setWeekSeen, inReview, when, tonight, setEndAt, markReview, exams, durText, clock, toIcs, GUESS, setLift, lastLift, upNeed, ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
 });
