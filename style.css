@@ -323,3 +323,17 @@ noscript { display: block; padding: 40px 20px; text-align: center; }
 .card.wk .acts .muted { font-size: 12px; }
 .mini.wkn b { font-weight: 400; }
 .card.road .grade b { font-variant-numeric: tabular-nums; }
+/* 每周练几次：一天一行，点开选部位 */
+.pday { margin: 0; border-top: 1px solid var(--line); }
+.pday summary { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0; font-size: 15px; color: var(--ink); list-style: none; }
+.pday summary::-webkit-details-marker { display: none; }
+.pday summary span { width: 36px; flex: none; }
+.pday summary b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.pday summary b.off { font-weight: 400; color: var(--mut); }
+.pday summary i { font-style: normal; color: var(--mut); transition: transform .16s var(--out); }
+.pday[open] summary i { transform: rotate(90deg); }
+.pday .chipsrow { padding-top: 0; }
+.pday .chipsrow button { min-height: 42px; padding: 9px 13px; font-size: 15px; }
+.pday .chipsrow .add.on { color: var(--on); border-style: solid; }
+.pday .f { margin-bottom: 12px; }
+.pday:last-of-type { border-bottom: 1px solid var(--line); margin-bottom: 14px; }

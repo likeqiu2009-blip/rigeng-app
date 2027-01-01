@@ -60,8 +60,10 @@
     if (bad >= 0) return `第 ${bad + 1} 行不对。每行三样：最低分（0–100） 等级 绩点（0–${MAX.pts}）`;
     const all = rows.map(r => num(r[0], 0, 100)), dup = all.findIndex((m, i) => all.indexOf(m) !== i), mins = [...new Set(all)];
     if (dup >= 0) return `第 ${dup + 1} 行的最低分和前面重复了`;
+    const nm = rows.map(r => str(r[1], 4).toUpperCase()), dn = nm.findIndex((m, i) => nm.indexOf(m) !== i); if (dn >= 0) return `第 ${dn + 1} 行的等级名和前面重复了`;
     if (mins.length + (Math.min(...mins) > 0 ? 1 : 0) > MAX.bands) return `最多 ${MAX.bands} 行（没写 0 分那一档的话，会自动补一行，也算在里面）`;
-    return cleanBands(rows);
+    const out = cleanBands(rows); if (out && out.filter(r => String(r[1]).toUpperCase() === 'F').length > 1) return '没写 0 分那一档时，会自动补一行“0 F 0”。你已经有一档叫 F 了：请自己把 0 分那一档写上'; // 补完以后也不能有两个同名的档
+    return out;
   }
   // 这东西长得像不像日更的数据。不像就不该拿去恢复，也不该悄悄洗成空白
   function looksValid(r) {
@@ -98,7 +100,7 @@
       const its = keep(c.items, i => isObj(i) && num(i.score, 0, 10000) != null && num(i.full, 0.01, 10000) != null); rep.lost += Math.max(0, its.length - MAX.items);
       const hm = new Map(); arr(c.hist).filter(h => isObj(h) && isDate(h.date) && num(h.p, 0, 1e6) != null).forEach(h => hm.set(h.date, num(h.p, 0, 1e6)));
       rep.lost += c.hist !== undefined && !Array.isArray(c.hist) ? 1 : arr(c.hist).length - Math.min(hm.size, MAX.hist);
-      return { id: id(c.id), name: str(c.name, 40) || '没名字的课', credits: num(c.credits, 0.1, 30, 1), level: isLevel(c.level) ? c.level : 'n', grade: num(c.grade, 0, 150), sg: num(c.sg, 0, 150), ext: str(c.ext, 60), hist: [...hm].map(([date, p]) => ({ date, p })).sort((a, b) => a.date < b.date ? -1 : 1).slice(-MAX.hist), items: its.slice(0, MAX.items).map(i => ({ id: id(i.id), name: str(i.name, 40) || '分数', score: num(i.score, 0, 10000), full: num(i.full, 0.01, 10000), date: date(i.date), hwId: str(i.hwId, 24) })) };
+      return { id: id(c.id), name: str(c.name, 40) || '没名字的课', credits: num(c.credits, 0.1, 30, 1), level: isLevel(c.level) ? c.level : 'n', grade: num(c.grade, 0, 150), sg: num(c.sg, 0, 150), sl: cleanLetter(c.sl), ext: str(c.ext, 60), hist: [...hm].map(([date, p]) => ({ date, p })).sort((a, b) => a.date < b.date ? -1 : 1).slice(-MAX.hist), items: its.slice(0, MAX.items).map(i => ({ id: id(i.id), name: str(i.name, 40) || '分数', score: num(i.score, 0, 10000), full: num(i.full, 0.01, 10000), date: date(i.date), hwId: str(i.hwId, 24) })) };
     });
     const cids = new Set(st.courses.map(c => c.id));
     const hwOf = h => {
@@ -156,30 +158,37 @@
     let s = 0, f = 0; for (const i of c.items) { s += i.score; f += i.full; }
     return f > 0 ? s / f * 100 : null;
   }
+  // 学校只给等级、不给百分数的课：sl 记着那个等级（比如 "B+"）。算 GPA 时当它在这一档的最低线上；离上一档差几分是不知道的
+  const cleanLetter = x => { const v = typeof x === 'string' ? x.trim().toUpperCase() : ''; return /^[A-F][+-]?$/.test(v) ? v : ''; };
+  const letterMin = (st, c) => { if (!c.sl) return null; const r = bands(st).find(r => String(r[1]).toUpperCase() === c.sl); return r ? r[0] : null; };
+  // 这门课拿哪个数算：自己手填的 → 学校给的百分数 → 学校给的等级 → 自己记的分数
+  const pctOf = (st, c) => c.grade != null ? c.grade : c.sg != null ? c.sg : letterMin(st, c) != null ? letterMin(st, c) : coursePct(c);
+  const letterMiss = (st, c) => !!c.sl && c.grade == null && c.sg == null && letterMin(st, c) == null; // 学校给了等级，但现在的算法里没有这一档
+  const onlyLetter = (st, c) => c.grade == null && c.sg == null && letterMin(st, c) != null;
   function band(st, pct) { const b = bands(st); let i = b.findIndex(r => pct + 1e-9 >= r[0]); if (i < 0) i = b.length - 1; return { i, min: b[i][0], letter: b[i][1], pts: b[i][2] }; }
   // 加权时：AP/IB +1，荣誉 +0.5，不及格（绩点 0）不加
   const coursePts = (st, c, pts, weighted) => pts + (weighted && pts > 0 ? LEVELS[c.level][1] : 0);
   function gpa(st, weighted = st.settings.weighted, patch) {
     let p = 0, cr = 0;
-    for (const c of st.courses) { const pct = patch && patch.id === c.id ? patch.pct : coursePct(c); if (pct == null) continue; p += coursePts(st, c, band(st, pct).pts, weighted) * c.credits; cr += c.credits; }
+    for (const c of st.courses) { const pct = patch && patch.id === c.id ? patch.pct : pctOf(st, c); if (pct == null) continue; p += coursePts(st, c, band(st, pct).pts, weighted) * c.credits; cr += c.credits; }
     return cr > 0 ? p / cr : null;
   }
   // 这门课到上一档还差几分，到了 GPA 涨多少
   function nextStep(st, c) {
-    const pct = coursePct(c); if (pct == null) return null;
+    const pct = pctOf(st, c); if (pct == null) return null;
     const b = bands(st), cur = band(st, pct); let j = cur.i - 1; while (j >= 0 && b[j][2] <= cur.pts) j--;
     if (j < 0) return null;
     const g0 = gpa(st), g1 = gpa(st, undefined, { id: c.id, pct: b[j][0] });
-    return { letter: b[j][1], need: b[j][0] - pct, gain: g1 - g0 };
+    return { letter: b[j][1], need: b[j][0] - pct, gain: g1 - g0, only: onlyLetter(st, c) }; // only：学校只给了等级，need 是“最多差这么多”，不拿出来说
   }
-  // 离升档最近的一门；差得一样多时，挑 GPA 涨得多的
-  function bestStep(st) { let best = null; for (const c of st.courses) { const n = nextStep(st, c); if (n && n.gain > 1e-9 && (!best || n.need < best.need - 1e-9 || (Math.abs(n.need - best.need) < 1e-9 && n.gain > best.gain))) best = Object.assign({ course: c }, n); } return best; }
+  // 离升档最近的一门；差得一样多时，挑 GPA 涨得多的。知道百分数的课优先（差几分是真的）；全是只有等级的课时，不比“差几分”（那是估的），只挑升一档 GPA 涨得最多的
+  function bestStep(st) { let best = null; for (const c of st.courses) { const n = nextStep(st, c); if (n && n.gain > 1e-9 && (!best || (best.only && !n.only) || (best.only === n.only) && (n.only ? n.gain > best.gain + 1e-9 : n.need < best.need - 1e-9 || (Math.abs(n.need - best.need) < 1e-9 && n.gain > best.gain)))) best = Object.assign({ course: c }, n); } return best; }
   // 显示用：分数只舍不入（89.96 不能显示成 90），差多少只入不舍（照着补一定够）
   const showPct = p => (Math.floor(p * 10 + 1e-6) / 10).toString();
   const showNeed = n => (Math.max(Math.ceil(n * 10 - 1e-6), 1) / 10).toString();
   const showGain = g => g < 0.005 ? '不到 0.01' : '+' + g.toFixed(2);
   // “拿什么算 GPA”的指纹：哪些课有分数、学分、类型、算法。指纹变了，GPA 的变化就不算进步或退步
-  function gpaSig(st) { return [st.settings.scale, st.settings.weighted ? 'w' : 'u', st.settings.scale === 'custom' ? JSON.stringify(st.settings.bands) : '', ...st.courses.filter(c => coursePct(c) != null).map(c => `${c.id}:${c.credits}:${c.level}`)].join('|').slice(0, 4000); }
+  function gpaSig(st) { return [st.settings.scale, st.settings.weighted ? 'w' : 'u', st.settings.scale === 'custom' ? JSON.stringify(st.settings.bands) : '', ...st.courses.filter(c => pctOf(st, c) != null).map(c => `${c.id}:${c.credits}:${c.level}${onlyLetter(st, c) ? ':L' : ''}`)].join('|').slice(0, 4000); }
   // 每次保存时记一下 GPA。一天最多一条：同一天里先换算法再涨分，合成一条“重新起算”
   function snapGpa(st, today) {
     const g = gpa(st), L = st.gpaLog, sig = gpaSig(st); let keepR = sig !== st.gpaSig, date = today; st.gpaSig = sig;
@@ -190,7 +199,7 @@
     L.push(keepR || v == null ? { date, g: v, r: true } : { date, g: v });
   }
   const gpaAt = (st, date) => { let g = null; for (const e of st.gpaLog) { if (e.date > date) break; g = e.g; } return g; };
-  function addCourse(st, d) { if (st.courses.length >= MAX.courses) return null; const c = { id: uid(), name: str(d.name, 40) || '没名字的课', credits: num(d.credits, 0.1, 30, 1), level: isLevel(d.level) ? d.level : 'n', grade: num(d.grade, 0, 150), sg: null, ext: str(d.ext, 60), hist: [], items: [] }; st.courses.push(c); return c; }
+  function addCourse(st, d) { if (st.courses.length >= MAX.courses) return null; const c = { id: uid(), name: str(d.name, 40) || '没名字的课', credits: num(d.credits, 0.1, 30, 1), level: isLevel(d.level) ? d.level : 'n', grade: num(d.grade, 0, 150), sg: null, sl: '', ext: str(d.ext, 60), hist: [], items: [] }; st.courses.push(c); return c; }
   function editCourse(st, id, d) { const c = st.courses.find(x => x.id === id); if (!c) return null; c.name = str(d.name, 40) || c.name; c.credits = num(d.credits, 0.1, 30, c.credits); c.level = isLevel(d.level) ? d.level : c.level; c.grade = num(d.grade, 0, 150); return c; }
   function delCourse(st, id) { if (!st.courses.some(c => c.id === id)) return null; st.courses = st.courses.filter(c => c.id !== id); st.homework.concat(st.shelf).forEach(h => { if (h.courseId === id) h.courseId = ''; }); return true; }
   // 挂在作业上的分数：作业得在、得是这门课的、而且还没记过分数
@@ -391,7 +400,7 @@
   const dietCount = (st, d, today) => { const x = st.diet[d]; return !x ? 0 : d === today ? st.settings.goals.filter(g => isOn(x, g)).length : Object.keys(x.checks).filter(k => x.checks[k] === true).length; };
   // ---------- 每门课的分数走势、今日动作、每餐常吃的 ----------
   // 每次保存时记一下各门课的分数。一天一条，分数没变不记。GPA 页的曲线用它。日期倒退了（改过手机时间）就接着改最后那一条
-  function snapCourses(st, today) { st.courses.forEach(c => { const p = coursePct(c); if (p == null) return; const v = Math.round(p * 10) / 10, H = c.hist; let date = today; if (H.length && H[H.length - 1].date >= today) date = H.pop().date; if (!H.length || H[H.length - 1].p !== v) H.push({ date, p: v }); if (H.length > MAX.hist) H.splice(0, H.length - MAX.hist); }); } // 同一天、或者手机日期往回调了：接着改最后那条，前面的历史不动
+  function snapCourses(st, today) { st.courses.forEach(c => { const p = coursePct(c); if (p == null || onlyLetter(st, c)) return; const v = Math.round(p * 10) / 10, H = c.hist; let date = today; if (H.length && H[H.length - 1].date >= today) date = H.pop().date; if (!H.length || H[H.length - 1].p !== v) H.push({ date, p: v }); if (H.length > MAX.hist) H.splice(0, H.length - MAX.hist); }); } // 同一天、或者手机日期往回调了：接着改最后那条，前面的历史不动
   function setRoutine(st, i, list) { if (!(i >= 0 && i < 7)) return null; const l = cleanMoves(list); if (l.length > MAX.moves) return null; st.settings.routine[i] = l; return true; }
   function setMenu(st, meal, list) { if (!MEALS.includes(meal)) return null; const l = [...new Set(arr(list).map(x => str(x, 20)).filter(Boolean))]; if (l.length > MAX.moves) return null; st.settings.menu[meal] = l; return true; }
   // 点一下动作：做完 / 取消。今天排的动作全点完，自动记一次训练（带 auto 记号）；又取消了一个，就把这次自动记的收回。自己手记的训练不动
@@ -425,6 +434,7 @@
       if (!x) { const same = st.courses.filter(y => !y.ext && y.name.toLowerCase() === name.toLowerCase()); if (same.length === 1) { x = same[0]; x.ext = ext; r.changed++; } }
       if (!x) { x = addCourse(st, { name, ext }); if (!x) continue; r.courses++; }
       byExt.set(ext, x); const g = num(c.grade, 0, 150); if (g != null && x.sg !== g) { x.sg = g; r.changed++; }
+      const L = cleanLetter(c.letter); if (L && x.sl !== L) { x.sl = L; r.changed++; } // 这次没带等级（比如只读了 Classroom）：上次读到的留着
     }
     for (const w of d.work.filter(isObj)) {
       const ext = str(w.ext, 60), title = str(w.title, 60), due = w.due; if (!ext || !title || !isDate(due) || due < st.settings.since) continue;
@@ -463,7 +473,7 @@
   function lastLift(st, name, before) { const d = Object.keys(st.lifts).filter(k => k < before && st.lifts[k][name]).sort().pop(); return d ? { date: d, text: st.lifts[d][name] } : null; }
   // 升一档还差多少：只对“用自己记的分数自动算”的课算得出来（学校怎么加权我们不知道）。下一次满分 full，至少要考几分
   function upNeed(st, c, full) {
-    if (c.grade != null || c.sg != null || !(full > 0)) return null; let S0 = 0, F0 = 0; for (const i of c.items) { S0 += i.score; F0 += i.full; } if (!(F0 > 0)) return null;
+    if (c.grade != null || c.sg != null || onlyLetter(st, c) || !(full > 0)) return null; let S0 = 0, F0 = 0; for (const i of c.items) { S0 += i.score; F0 += i.full; } if (!(F0 > 0)) return null;
     const b = bands(st), cur = band(st, S0 / F0 * 100); let j = cur.i - 1; while (j >= 0 && b[j][2] <= cur.pts) j--; if (j < 0) return null;
     const need = Math.ceil((b[j][0] * (F0 + full) / 100 - S0) * 10 - 1e-9) / 10; return { letter: b[j][1], need: Math.max(0, need), can: need <= full };
   }
@@ -475,13 +485,13 @@
   const gpaHit = (g, target) => g != null && target != null && r100(g) >= r100(target); // 页面上的“达到了”、倒推、小结都问它，不各算各的
   function gpaPlan(st, target = st.settings.target) {
     const g = gpa(st); if (target == null || g == null) return null;
-    const w = st.settings.weighted, b = bands(st), cs = st.courses.filter(c => coursePct(c) != null), CR = cs.reduce((a, c) => a + c.credits, 0);
-    const skipped = st.courses.length - cs.length, out = { target, g, reached: gpaHit(g, target), can: true, steps: [], g1: g, cost: 0, max: g, skipped, exact: true };
+    const w = st.settings.weighted, b = bands(st), cs = st.courses.filter(c => pctOf(st, c) != null), CR = cs.reduce((a, c) => a + c.credits, 0);
+    const skipped = st.courses.length - cs.length, out = { target, g, reached: gpaHit(g, target), can: true, steps: [], g1: g, cost: 0, max: g, skipped, exact: true, est: cs.some(c => onlyLetter(st, c)) }; // est：有的课只知道等级，差几分是估的，不能说“最省”
     if (out.reached) return out;
-    const opts = cs.map(c => { const pct = coursePct(c), cur = band(st, pct), p0 = coursePts(st, c, cur.pts, w), L = []; let top = cur.pts;
+    const opts = cs.map(c => { const pct = pctOf(st, c), cur = band(st, pct), p0 = coursePts(st, c, cur.pts, w), L = []; let top = cur.pts;
       for (let j = cur.i - 1; j >= 0; j--) if (b[j][2] > top) { top = b[j][2]; L.push({ c, pct, from: cur.letter, letter: b[j][1], min: b[j][0], cost: Math.max(Math.ceil((b[j][0] - pct) * 10 - 1e-6), 1), gain: (coursePts(st, c, b[j][2], w) - p0) * c.credits }); }
       return L; });
-    const R = (r100(target) / 100 - 0.005 - 5e-10) * CR - cs.reduce((a, c) => a + coursePts(st, c, band(st, coursePct(c)).pts, w) * c.credits, 0); // 要补的绩点×学分。线比 gpaHit 的严 5e-10，照着涨完一定显示成达到
+    const R = (r100(target) / 100 - 0.005 - 5e-10) * CR - cs.reduce((a, c) => a + coursePts(st, c, band(st, pctOf(st, c)).pts, w) * c.credits, 0); // 要补的绩点×学分。线比 gpaHit 的严 5e-10，照着涨完一定显示成达到
     const maxGain = opts.reduce((a, L) => a + (L.length ? L[L.length - 1].gain : 0), 0); out.max = g + maxGain / CR;
     if (R <= 0) { out.reached = true; return out; } // 按学分加起来算已经够了（和上面只差在小数点后十几位）：算到了，不给一张空的单子
     if (maxGain < R) { out.can = false; return out; }
@@ -495,7 +505,7 @@
       let c = 0; while (c < U && dp[c] < R) c++;
       for (let i = opts.length - 1; i >= 0; i--) { const k = ch[i][c]; pick[i] = k; if (k >= 0) c -= opts[i][k].cost; } // 每门课那一步只看它之前的课，所以倒着取正好对得上
     } else out.exact = false;
-    out.steps = pick.map((k, i) => k < 0 ? null : opts[i][k]).filter(Boolean).map(o => ({ course: o.c, pct: o.pct, from: o.from, letter: o.letter, min: o.min, need: o.cost / 10, gain: o.gain / CR })).sort((x, y) => x.need - y.need || y.gain - x.gain);
+    out.steps = pick.map((k, i) => k < 0 ? null : opts[i][k]).filter(Boolean).map(o => ({ course: o.c, pct: o.pct, from: o.from, letter: o.letter, min: o.min, need: o.cost / 10, gain: o.gain / CR, only: onlyLetter(st, o.c) })).sort((x, y) => x.need - y.need || y.gain - x.gain);
     out.cost = out.steps.reduce((a, x) => a + Math.round(x.need * 10), 0) / 10; out.g1 = g + out.steps.reduce((a, x) => a + x.gain, 0);
     return out;
   }
@@ -525,7 +535,7 @@
     else if (a.target > 0 && !a.fresh && a.workouts < a.target && nowT > 0) focus = { text: `上周少练 ${a.target - a.workouts} 次。这周练满 ${nowT} 次`, tab: 'body' }; // 这周已经不设训练目标了，就不拿旧次数来催
     else if (canRev) focus = { text: `这周考 ${ex} 场。到了复习那几天，每天点一次“今天复习了”`, tab: 'hw' };
     else if (ex) focus = { text: (e0.due === today ? '今天' : WDN[dow(e0.due)]) + '有考试 · ' + (e0.title.length > 18 ? e0.title.slice(0, 18) + '…' : e0.title) + (ex > 1 ? `，这周一共 ${ex} 场` : ''), tab: 'hw' }; // 今天就考、或者设了不用提醒复习：没有“今天复习了”可点，只说哪天考
-    else if (plan && !plan.reached && plan.can) focus = { text: `${plan.steps[0].course.name} 再涨 ${showNeed(plan.steps[0].need)} 分到 ${plan.steps[0].letter}`, tab: 'gpa' };
+    else if (plan && !plan.reached && plan.can) focus = { text: plan.steps[0].only ? `${plan.steps[0].course.name} 从 ${plan.steps[0].from} 升到 ${plan.steps[0].letter}` : `${plan.steps[0].course.name} 再涨 ${showNeed(plan.steps[0].need)} 分到 ${plan.steps[0].letter}`, tab: 'gpa' };
     else focus = { text: '上周没有要补的，照这样来', tab: '' };
     return { start: w, end, ver: `v1.${diffDays(w, firstWeek(st, today)) / 7 + 1}`, lines: L, due, exams: ex, focus, seen: st.settings.weekSeen === w, fresh: diffDays(today, w1) <= 2, a, b };
   }
@@ -617,5 +627,5 @@
   }
   // 这个地址是不是“自己电脑上 / 家里 Wi-Fi 里”：是的话读没加密的 sync.json；不是（放在网上的）只读加密的
   const isLocalHost = h => /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(String(h));
-  return { f2, gpaHit, reviewed, gpaPlan, weekReview, setWeekSeen, inReview, when, tonight, setEndAt, markReview, exams, durText, clock, toIcs, GUESS, setLift, lastLift, upNeed, ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
+  return { letterMiss, pctOf, onlyLetter, cleanLetter, f2, gpaHit, reviewed, gpaPlan, weekReview, setWeekSeen, inReview, when, tonight, setEndAt, markReview, exams, durText, clock, toIcs, GUESS, setLift, lastLift, upNeed, ackHw, fixAuto, okKey, openSealed, isLocalHost, SEAL_AAD, confirmHw, planOf, setSince, MEALS, snapCourses, setRoutine, setMenu, toggleMove, applySync, countAll, dietCount, isOn, MAX, ds, pd, addDays, diffDays, dow, weekStart, isDate, isTime, uid, DEFAULT_GOALS, SCALES, LEVELS, blank, sanitize, looksValid, count, trim, nearFull, parseBands, cleanBands, bands, coursePct, band, gpa, nextStep, bestStep, showPct, showNeed, showGain, gpaSig, snapGpa, gpaAt, addCourse, editCourse, delCourse, addItem, delItem, itemOfHw, dueTs, hwState, addHw, editHw, delHw, completeHw, reopenHw, pending, doneList, dueStats, leftText, addWorkout, editWorkout, delWorkout, workoutTarget, usesWorkout, syncTarget, targetAt, weekDots, setWeight, delWeight, toggleGoal, addFood, delFood, setGoals, setPlan, addWin, delWin, activeDays, streak, milestones, weekStats, curVer, releases, totals, todayView, tick, num, str };
 });
